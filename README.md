@@ -77,6 +77,10 @@ the answer, asking again behind it.
 Search: `in:xw` (or `in:xwiki`) narrows a search to XWiki sources. `in:wiki`
 is knobas' own alias for its built-in wikis and does not reach this adapter.
 
+Inbox: a page or comment that mentions your login (`{{mention}}`) reaches
+your Inbox. The adapter lists each page's mentioned logins, and the page
+kind declares where.
+
 Limits worth knowing:
 
 - XWiki keeps no record of deletions, so every incremental sync lists the
@@ -109,8 +113,9 @@ scripts/build.sh       # dist/knobas_adapter_xwiki.wasm and dist/knobas-adapter.
 `scripts/build.sh` links the crate as a `cdylib` for `wasm32-wasip2` and
 writes the manifest with the artifact's SHA-256. The SDK comes from the
 knobas repository by git (`Cargo.toml`), and the SDK's version decides the
-interface version. 0.2.0 pins a commit: SDK 1.8.0 is in no knobas release
-yet. The next release moves to the first knobas tag that holds it.
+interface version. 0.2.x pins a commit: SDK 1.8.0 is in no knobas release
+yet. 0.2.2 needs a knobas at or after that commit, which refuses 0.2.0 and
+0.2.1. The next release moves to the first knobas tag that holds it.
 
 ## Testing
 
@@ -120,8 +125,9 @@ WASM host, the code the app installs it with, and runs:
 ```sh
 cargo run -p check -- static   # what install checks: manifest, hash, interface, descriptor, roles
 cargo run -p check -- live     # + test_connection, a full sync, the role data check,
-                               #   the docs contract, the whole contract battery and
-                               #   the refused edit of a page a login may not edit
+                               #   the docs contract, the whole contract battery, the
+                               #   declared mentions and the refused edit of a page a
+                               #   login may not edit
 cargo run -p check -- writes   # + a full sync, create a page, edit a section, a stale
                                #   edit, a comment: the wiki asked who the login is once;
                                #   then served as the guest: the sync deletes nothing

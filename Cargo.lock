@@ -232,7 +232,7 @@ dependencies = [
 
 [[package]]
 name = "check"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "knobas-source",
  "knobas-wasm-host",
@@ -709,6 +709,22 @@ checksum = "5a23add41df1562121a9393cb065eab5146a1242410f23a644851e90cfd669d2"
 dependencies = [
  "parking",
  "pin-project-lite",
+]
+
+[[package]]
+name = "fastrand"
+version = "2.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
+
+[[package]]
+name = "filetime"
+version = "0.2.30"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e1255e7a9f1902190d4c10a75f2f7f495d3d3ce13e9ba26e6c48683a0f4dbed7"
+dependencies = [
+ "cfg-if",
+ "libc",
 ]
 
 [[package]]
@@ -1371,7 +1387,7 @@ dependencies = [
 [[package]]
 name = "knobas-adapter-sdk"
 version = "1.8.0"
-source = "git+https://github.com/BFoerschner/knobas?rev=4c296a8d0030493be55c3064c172ff85ef0bb7aa#4c296a8d0030493be55c3064c172ff85ef0bb7aa"
+source = "git+https://github.com/BFoerschner/knobas?rev=5fc861c023f8b4fa05ff02ccd470f8544635ee31#5fc861c023f8b4fa05ff02ccd470f8544635ee31"
 dependencies = [
  "chrono",
  "knobas-source",
@@ -1383,7 +1399,7 @@ dependencies = [
 
 [[package]]
 name = "knobas-adapter-xwiki"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "chrono",
  "knobas-adapter-sdk",
@@ -1394,7 +1410,7 @@ dependencies = [
 [[package]]
 name = "knobas-core"
 version = "3.3.0-rc2"
-source = "git+https://github.com/BFoerschner/knobas?rev=4c296a8d0030493be55c3064c172ff85ef0bb7aa#4c296a8d0030493be55c3064c172ff85ef0bb7aa"
+source = "git+https://github.com/BFoerschner/knobas?rev=5fc861c023f8b4fa05ff02ccd470f8544635ee31#5fc861c023f8b4fa05ff02ccd470f8544635ee31"
 dependencies = [
  "chrono",
  "encoding_rs",
@@ -1413,7 +1429,7 @@ dependencies = [
 [[package]]
 name = "knobas-http"
 version = "3.3.0-rc2"
-source = "git+https://github.com/BFoerschner/knobas?rev=4c296a8d0030493be55c3064c172ff85ef0bb7aa#4c296a8d0030493be55c3064c172ff85ef0bb7aa"
+source = "git+https://github.com/BFoerschner/knobas?rev=5fc861c023f8b4fa05ff02ccd470f8544635ee31#5fc861c023f8b4fa05ff02ccd470f8544635ee31"
 dependencies = [
  "bytes",
  "http",
@@ -1431,7 +1447,7 @@ dependencies = [
 [[package]]
 name = "knobas-source"
 version = "3.3.0-rc2"
-source = "git+https://github.com/BFoerschner/knobas?rev=4c296a8d0030493be55c3064c172ff85ef0bb7aa#4c296a8d0030493be55c3064c172ff85ef0bb7aa"
+source = "git+https://github.com/BFoerschner/knobas?rev=5fc861c023f8b4fa05ff02ccd470f8544635ee31#5fc861c023f8b4fa05ff02ccd470f8544635ee31"
 dependencies = [
  "async-trait",
  "chrono",
@@ -1446,7 +1462,7 @@ dependencies = [
 [[package]]
 name = "knobas-spi-types"
 version = "3.3.0-rc2"
-source = "git+https://github.com/BFoerschner/knobas?rev=4c296a8d0030493be55c3064c172ff85ef0bb7aa#4c296a8d0030493be55c3064c172ff85ef0bb7aa"
+source = "git+https://github.com/BFoerschner/knobas?rev=5fc861c023f8b4fa05ff02ccd470f8544635ee31#5fc861c023f8b4fa05ff02ccd470f8544635ee31"
 dependencies = [
  "chrono",
  "serde",
@@ -1459,12 +1475,13 @@ dependencies = [
 [[package]]
 name = "knobas-wasm-host"
 version = "3.3.0-rc2"
-source = "git+https://github.com/BFoerschner/knobas?rev=4c296a8d0030493be55c3064c172ff85ef0bb7aa#4c296a8d0030493be55c3064c172ff85ef0bb7aa"
+source = "git+https://github.com/BFoerschner/knobas?rev=5fc861c023f8b4fa05ff02ccd470f8544635ee31#5fc861c023f8b4fa05ff02ccd470f8544635ee31"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
  "bytes",
  "chrono",
+ "flate2",
  "http",
  "http-body",
  "http-body-util",
@@ -1476,6 +1493,8 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tar",
+ "tempfile",
  "thiserror",
  "tokio",
  "tracing",
@@ -2561,10 +2580,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "tar"
+version = "0.4.46"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3f6221d9a6003c78398e3b239969f352578258df48c8eb051caadae0015bc840"
+dependencies = [
+ "filetime",
+ "libc",
+ "xattr",
+]
+
+[[package]]
 name = "target-lexicon"
 version = "0.13.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "adb6935a6f5c20170eeceb1a3835a49e12e19d792f6dd344ccc76a985ca5a6ca"
+
+[[package]]
+name = "tempfile"
+version = "3.27.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
+dependencies = [
+ "fastrand",
+ "getrandom 0.4.3",
+ "once_cell",
+ "rustix",
+ "windows-sys 0.52.0",
+]
 
 [[package]]
 name = "termcolor"
@@ -3734,6 +3777,16 @@ name = "writeable"
 version = "0.6.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
+
+[[package]]
+name = "xattr"
+version = "1.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "963d6fab92d5504b971dc8bd90ca743c2575e590bc8071ea5bc571598667ae08"
+dependencies = [
+ "libc",
+ "rustix",
+]
 
 [[package]]
 name = "yoke"

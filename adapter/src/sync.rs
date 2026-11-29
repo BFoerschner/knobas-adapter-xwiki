@@ -14,7 +14,7 @@
 //! and nothing deleted it hands nothing and answers the cursor it was given,
 //! unchanged, even when pages outside the synced spaces changed.
 //!
-//! **The cursor** is `{"v":3,"since":<ms>,"pages":[…]}`: the newest instant
+//! **The cursor** is `{"v":4,"since":<ms>,"pages":[…]}`: the newest instant
 //! of XWiki's modification list the sync has read past, and the full name
 //! of every page the source holds. A full sync takes the instant before its
 //! walk; an incremental one moves it to the newest modification in scope it
@@ -50,9 +50,10 @@ pub struct Position {
 
 impl Position {
     /// 2 since the page set, 3 since a page's payload names its editor
-    /// (0.2.0). A cursor of an older version is read as none, so the first
-    /// sync after the upgrade is a full one, which writes every page again.
-    const VERSION: u32 = 3;
+    /// (0.2.0), 4 since it lists whom it mentions (0.2.2). A cursor of an
+    /// older version is read as none, so the first sync after the upgrade
+    /// is a full one, which writes every page again.
+    const VERSION: u32 = 4;
 
     /// Read a cursor; one this adapter did not write is a full sync.
     #[must_use]
@@ -169,8 +170,11 @@ impl Run<'_> {
         users.extend(modifier.iter().cloned());
         users.extend(creator);
         users.extend(comments.iter().filter_map(|c| c.author.clone()));
-        for comment in &comments {
-            users.extend(mentions_in_source(&comment.text));
+        // Whom the page mentions, as user references: its body as XWiki
+        // rendered it (includes too), else its source, then its comments.
+        let mut mentioned: Vec<String> = Vec::new();
+        if rendered.is_none() {
+            mentioned.extend(mentions_in_source(&str_of("content").unwrap_or_default()));
         }
         let mut pages = BTreeMap::new();
         if let Some(rendered) = &rendered {
@@ -186,8 +190,13 @@ impl Run<'_> {
                     );
                 }
             });
-            mentions(&nodes, &mut users);
+            mentions(&nodes, &mut mentioned);
         }
+        for comment in &comments {
+            mentioned.extend(mentions_in_source(&comment.text));
+        }
+        users.extend(mentioned.iter().cloned());
+        let mentions = logins(&mentioned);
         let mut people = BTreeMap::new();
         for user in users {
             if let Some(name) = self.name(index, &user)? {
@@ -237,6 +246,7 @@ impl Run<'_> {
             comments,
             people,
             editor,
+            mentions,
             html: rendered,
             origin: self.client.origin(),
             pages,
@@ -504,17 +514,30 @@ fn with_attr(nodes: &[Node], key: &str) -> Option<String> {
 }
 
 /// The users the rendered page mentions.
-fn mentions(nodes: &[Node], users: &mut BTreeSet<String>) {
+fn mentions(nodes: &[Node], users: &mut Vec<String>) {
     for node in nodes {
         if node.name() == Some("xw:macro")
             && node.attr("name") == Some("mention")
             && let Some(params) = node.attr("params").map(html::decode_entities)
             && let Some(reference) = crate::annotated::param(&params, "reference")
         {
-            users.insert(reference);
+            users.push(reference);
         }
         mentions(node.children(), users);
     }
+}
+
+/// The logins of the users `references` names, first mention first, each
+/// once: how the payload spells a mention, as the configured username is
+/// spelled (`XWiki.MaraLindqvist` → `MaraLindqvist`).
+fn logins(references: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for login in references.iter().map(|r| page::account(r)) {
+        if !login.is_empty() && !out.contains(&login) {
+            out.push(login);
+        }
+    }
+    out
 }
 
 /// The users an XWiki 2.1 source mentions.
@@ -537,6 +560,18 @@ fn mentions_in_source(source: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mention_is_spelled_as_the_login_once_in_the_order_written() {
+        let refs = [
+            "xwiki:XWiki.MaraLindqvist".to_owned(),
+            "XWiki.JonasBecker".to_owned(),
+            "XWiki.MaraLindqvist".to_owned(),
+        ];
+        assert_eq!(logins(&refs), ["MaraLindqvist", "JonasBecker"]);
+        let source = r#"Ping {{mention reference="XWiki.MaraLindqvist" style="FULL_NAME" anchor="a"/}} now."#;
+        assert_eq!(logins(&mentions_in_source(source)), ["MaraLindqvist"]);
+    }
 
     #[test]
     fn a_rendered_address_names_its_page() {
@@ -575,18 +610,16 @@ mod tests {
         let mut found = Vec::new();
         references(&nodes, &mut |c| found.push(c.to_owned()));
         assert!(found.contains(&"Tidewater.Showcase.IncludedSnippet.WebHome".to_owned()));
-        let mut users = BTreeSet::new();
+        let mut users = Vec::new();
         mentions(&nodes, &mut users);
-        assert_eq!(
-            users.into_iter().collect::<Vec<_>>(),
-            ["XWiki.MaraLindqvist"]
-        );
+        assert_eq!(users, ["XWiki.MaraLindqvist"]);
+        assert_eq!(logins(&users), ["MaraLindqvist"]);
     }
 
     #[test]
     fn a_cursor_round_trips_and_a_foreign_one_is_a_full_sync() {
         let c = Position::write(1_787_400_300_000, BTreeSet::from(["A.WebHome".to_owned()]));
-        assert_eq!(c, r#"{"v":3,"since":1787400300000,"pages":["A.WebHome"]}"#);
+        assert_eq!(c, r#"{"v":4,"since":1787400300000,"pages":["A.WebHome"]}"#);
         assert_eq!(Position::read(&c).map(|p| p.since), Some(1_787_400_300_000));
         assert_eq!(Position::read("5"), None);
         assert_eq!(
@@ -598,6 +631,11 @@ mod tests {
             Position::read(r#"{"v":2,"since":1,"pages":["A.WebHome"]}"#),
             None,
             "a cursor 0.1.0 wrote is a full sync, so every page gets its editor"
+        );
+        assert_eq!(
+            Position::read(r#"{"v":3,"since":1,"pages":["A.WebHome"]}"#),
+            None,
+            "a cursor 0.2.1 wrote is a full sync, so every page lists its mentions"
         );
     }
 
