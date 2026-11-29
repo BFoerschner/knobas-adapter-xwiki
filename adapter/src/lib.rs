@@ -228,11 +228,13 @@ impl Adapter for XWiki {
             serde_json::from_value::<Config>(instance.config.clone())
                 .map_err(|e| format!("the xwiki adapter cannot read its config: {e}"))
         };
-        let (wiki, page_size) = config
-            .as_ref()
-            .map_or(("xwiki".to_owned(), 50), |c| (c.wiki.clone(), c.page_size));
+        let (wiki, page_size, username) = config.as_ref().map_or_else(
+            |_| ("xwiki".to_owned(), 50, None),
+            |c| (c.wiki.clone(), c.page_size, c.username.clone()),
+        );
         Self {
-            client: api::Client::new(&instance.base_url, &wiki, page_size),
+            client: api::Client::new(&instance.base_url, &wiki, page_size)
+                .with_login(username.as_deref()),
             id: instance.id,
             name: instance.display_name,
             config,

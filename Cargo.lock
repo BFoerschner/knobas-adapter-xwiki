@@ -232,7 +232,7 @@ dependencies = [
 
 [[package]]
 name = "check"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "knobas-source",
  "knobas-wasm-host",
@@ -1383,7 +1383,7 @@ dependencies = [
 
 [[package]]
 name = "knobas-adapter-xwiki"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "chrono",
  "knobas-adapter-sdk",

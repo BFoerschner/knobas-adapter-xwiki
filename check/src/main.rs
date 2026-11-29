@@ -41,7 +41,9 @@
 //! **writes** runs through a relay that counts the requests asking whom
 //! the wiki serves the credential as: a full sync, the writes and the
 //! refreshes of one built source ask once (the answer is kept in the
-//! source's memory).
+//! source's memory). Then the relay drops the credential, as a password
+//! changed in XWiki alone would: the next sync must fail as unauthorized,
+//! hand over nothing as deleted, and forget the kept login.
 //!
 //! The instance comes from the environment: `XWIKI_URL` (default
 //! `http://127.0.0.1:8099/xwiki`), `XWIKI_USER` (`knobas`), `XWIKI_PASSWORD`
@@ -203,7 +205,7 @@ async fn writes(checked: Checked) {
         .unwrap_or_else(|e| fail(&format!("the source does not build: {e}")));
 
     let mut sink = VecSink(Vec::new());
-    source
+    let cursor = source
         .sync(None, &mut sink)
         .await
         .unwrap_or_else(|e| fail(&format!("full sync: {e}")));
@@ -315,6 +317,40 @@ async fn writes(checked: Checked) {
             "the wiki was asked who the login is {n} times for one source's calls"
         )),
     }
+
+    // The password changed in XWiki alone: the wiki serves the source as
+    // the guest, and the source kept its login. A sync must fail as the
+    // credential's fault, never hand over what a guest cannot see as
+    // deleted, and forget the kept login, so the next call asks again.
+    relay.drop_credentials();
+    let mut sink = VecSink(Vec::new());
+    match source.sync(Some(cursor), &mut sink).await {
+        Err(SourceError::Unauthorized { .. }) => {}
+        other => fail(&format!(
+            "a sync served as the guest answered {other:?}, handing over {} deleted",
+            sink.0.iter().filter(|item| item.deleted).count()
+        )),
+    }
+    if let Some(item) = sink.0.iter().find(|item| item.deleted) {
+        fail(&format!(
+            "a sync served as the guest handed over {} as deleted",
+            item.entity
+        ));
+    }
+    let mut sink = VecSink(Vec::new());
+    if !matches!(
+        source.sync(None, &mut sink).await,
+        Err(SourceError::Unauthorized { .. })
+    ) || relay.asks() != 2
+    {
+        fail(&format!(
+            "after a refused sync the kept login was not asked about again ({} asks)",
+            relay.asks()
+        ));
+    }
+    println!(
+        "ok   served as the guest with the login kept: the sync is unauthorized, deletes nothing, and the next call asks again"
+    );
 }
 
 /// The refused writes, as a login that is no admin: the locked page's

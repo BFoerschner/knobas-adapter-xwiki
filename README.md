@@ -90,9 +90,10 @@ Limits worth knowing:
   for them.
 - The adapter asks XWiki who the login is once per source and keeps the
   answer (knobas drops it when you change the source's config or
-  password). A password changed in XWiki alone shows as soon as XWiki
-  refuses a request; on a wiki that lets guests read, that can take until
-  a page guests may not see is read.
+  password). A password changed in XWiki alone shows at the next sync or
+  refresh: every listing's answer names the user XWiki served it as, and
+  one served as the guest fails as *unauthorized* rather than reading the
+  pages a guest may not see as deleted.
 - A comment needs XWiki's *comment* right and a new page the rights of the
   space it goes in. The live table says neither, so knobas draws those
   writes as offered, and XWiki's refusal comes when one is sent.
@@ -122,7 +123,8 @@ cargo run -p check -- live     # + test_connection, a full sync, the role data c
                                #   the docs contract, the whole contract battery and
                                #   the refused edit of a page a login may not edit
 cargo run -p check -- writes   # + a full sync, create a page, edit a section, a stale
-                               #   edit, a comment: the wiki asked who the login is once
+                               #   edit, a comment: the wiki asked who the login is once;
+                               #   then served as the guest: the sync deletes nothing
 CHECK_CURSOR='…' cargo run -p check -- sync   # one run from a cursor: what it hands over
 ```
 

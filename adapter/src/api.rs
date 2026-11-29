@@ -27,6 +27,9 @@ pub struct Client {
     pub wiki: String,
     /// Results per listing request.
     pub page_size: u32,
+    /// The configured login, which every listing must be served as
+    /// ([`Client::listing`]); `None` holds no listing to a login.
+    login: Option<String>,
 }
 
 /// A page as a listing names it.
@@ -105,7 +108,20 @@ impl Client {
             base,
             wiki: wiki.to_owned(),
             page_size: page_size.clamp(1, 100),
+            login: None,
         }
+    }
+
+    /// The client, holding every listing to `login`, the configured one
+    /// ([`Client::listing`]). A blank login holds none, and the call has
+    /// been refused before it lists anything ([`crate::login`]).
+    #[must_use]
+    pub fn with_login(mut self, login: Option<&str>) -> Self {
+        self.login = login
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(str::to_owned);
+        self
     }
 
     /// `scheme://host[:port]` of the instance.
@@ -141,6 +157,19 @@ impl Client {
 
     fn get(&self, path: &str) -> Result<Response, SourceError> {
         self.http.send(self.http.get(path))
+    }
+
+    /// A listing's GET, its answer held to the configured login.
+    ///
+    /// The login is asked once and kept ([`crate::login`]), so a password
+    /// changed in XWiki alone goes unseen until the wiki refuses a request.
+    /// A listing never is refused: XWiki serves it as the guest with a
+    /// `200` that names only what a guest may see, and the sync would hand
+    /// over every other page as deleted. XWiki names the user it served on
+    /// every answer to an authenticated request (`XWiki-User`) and on no
+    /// other, so the listing's own answer says it, without asking again.
+    fn listing(&self, path: &str) -> Result<Response, SourceError> {
+        served_as(self.get(path)?, self.login.as_deref())
     }
 
     /// A GET that answers `None` for a 404.
@@ -214,7 +243,7 @@ impl Client {
                 path.push_str("&space=");
                 path.push_str(&encode(space));
             }
-            let batch: Summaries = self.get(&path)?.json()?;
+            let batch: Summaries = self.listing(&path)?.json()?;
             let n = batch.page_summaries.len();
             out.extend(batch.page_summaries);
             if n < self.page_size as usize {
@@ -238,7 +267,7 @@ impl Client {
                 "/modifications?date={since}&start={start}&number={}",
                 self.page_size
             ));
-            let batch: History = self.get(&path)?.json()?;
+            let batch: History = self.listing(&path)?.json()?;
             let n = batch.history_summaries.len();
             out.extend(
                 batch
@@ -264,7 +293,7 @@ impl Client {
     /// The request's fault.
     pub fn newest_modification(&self) -> Result<Option<i64>, SourceError> {
         let batch: History = self
-            .get(&self.rest("/modifications?start=0&number=1"))?
+            .listing(&self.rest("/modifications?start=0&number=1"))?
             .json()?;
         Ok(batch.history_summaries.first().map(|m| m.modified))
     }
@@ -423,6 +452,24 @@ impl Client {
     }
 }
 
+/// `response`, unless `login` is set and XWiki served the request as
+/// someone else or as the guest: then the credential's fault.
+fn served_as(response: Response, login: Option<&str>) -> Result<Response, SourceError> {
+    let Some(login) = login else {
+        return Ok(response);
+    };
+    let served = response
+        .header("xwiki-user")
+        .map(str::trim)
+        .filter(|user| !user.is_empty())
+        .map(page::account);
+    if served.as_deref() == Some(login) {
+        Ok(response)
+    } else {
+        Err(SourceError::Unauthorized { status: Some(401) })
+    }
+}
+
 /// A read's answer, `None` for a 404.
 fn found(answer: Result<Response, SourceError>) -> Result<Option<Response>, SourceError> {
     match answer {
@@ -496,6 +543,30 @@ mod tests {
             Err(SourceError::Unauthorized { .. })
         ));
         assert!(found(Ok(answer(200, "http://w/x"))).unwrap().is_some());
+    }
+
+    #[test]
+    fn a_listing_served_as_anyone_but_the_login_is_the_credential_s_fault() {
+        let served = |user: Option<&str>| {
+            let mut response = answer(200, "http://w/xwiki/rest/wikis/xwiki/pages");
+            if let Some(user) = user {
+                response
+                    .headers
+                    .push(("xwiki-user".to_owned(), user.to_owned()));
+            }
+            response
+        };
+        let login = Some("MaraLindqvist");
+        assert!(served_as(served(Some("xwiki:XWiki.MaraLindqvist")), login).is_ok());
+        assert!(matches!(
+            served_as(served(None), login),
+            Err(SourceError::Unauthorized { status: Some(401) })
+        ));
+        assert!(matches!(
+            served_as(served(Some("xwiki:XWiki.JonasBecker")), login),
+            Err(SourceError::Unauthorized { .. })
+        ));
+        assert!(served_as(served(None), None).is_ok(), "no login, no hold");
     }
 
     #[test]

@@ -7,9 +7,13 @@
 //! on with `Connection: close`, and copies the answer back byte for byte
 //! until the wiki closes. Plain HTTP only, which is what the test wiki
 //! speaks behind its tunnel.
+//!
+//! Told to, it drops every request's credential, so the wiki serves it as
+//! the guest: what a password changed in XWiki alone looks like to a source
+//! that kept its login.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -19,6 +23,7 @@ pub struct Relay {
     /// The base URL to build a source with: the wiki's, on the relay.
     pub base_url: String,
     asks: Arc<AtomicU32>,
+    as_guest: Arc<AtomicBool>,
 }
 
 impl Relay {
@@ -37,20 +42,31 @@ impl Relay {
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
         let port = listener.local_addr().expect("bound").port();
         let asks = Arc::new(AtomicU32::new(0));
-        let counter = asks.clone();
+        let as_guest = Arc::new(AtomicBool::new(false));
+        let (counter, guest) = (asks.clone(), as_guest.clone());
         tokio::spawn(async move {
             while let Ok((down, _)) = listener.accept().await {
-                let (upstream, counted, counter) =
-                    (upstream.clone(), counted_path.clone(), counter.clone());
+                let (upstream, counted, counter, guest) = (
+                    upstream.clone(),
+                    counted_path.clone(),
+                    counter.clone(),
+                    guest.clone(),
+                );
                 tokio::spawn(async move {
-                    let _ = relay(down, &upstream, &counted, &counter).await;
+                    let _ = relay(down, &upstream, &counted, &counter, &guest).await;
                 });
             }
         });
         Self {
             base_url: format!("http://127.0.0.1:{port}{path}"),
             asks,
+            as_guest,
         }
+    }
+
+    /// From now on, pass every request on without its credential.
+    pub fn drop_credentials(&self) {
+        self.as_guest.store(true, Ordering::SeqCst);
     }
 
     /// How many requests for the counted path went through.
@@ -65,6 +81,7 @@ async fn relay(
     upstream: &str,
     counted: &str,
     asks: &AtomicU32,
+    as_guest: &AtomicBool,
 ) -> std::io::Result<()> {
     let mut request = Vec::new();
     let mut chunk = [0u8; 16 * 1024];
@@ -100,10 +117,14 @@ async fn relay(
     if target.split('?').next() == Some(counted) {
         asks.fetch_add(1, Ordering::SeqCst);
     }
+    let guest = as_guest.load(Ordering::SeqCst);
     let mut out = String::new();
     for line in head.split("\r\n") {
         let lower = line.to_ascii_lowercase();
-        if !lower.starts_with("connection:") && !lower.starts_with("keep-alive:") {
+        if !lower.starts_with("connection:")
+            && !lower.starts_with("keep-alive:")
+            && !(guest && lower.starts_with("authorization:"))
+        {
             out.push_str(line);
             out.push_str("\r\n");
         }
