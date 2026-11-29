@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.2.0
+
+On `knobas:adapter@1.8.0` (knobas `spec-2638` at `4c296a8d`, SDK 1.8.0).
+Needs a knobas that hosts 1.8.0.
+
+- A page your login may not edit draws its edit disabled in knobas, with
+  XWiki's reason, read from XWiki's live table results.
+- The page kind declares where its editor's name is, so knobas reads it
+  without calling the adapter. The first sync after the update is a full
+  one, which writes every page with its editor.
+- The adapter asks XWiki who the login is once and keeps the answer: a
+  sync, a write and a refresh in a row ask once.
+- The default rate, 5 requests a second with a burst of 10, is declared,
+  and the source's page offers it.
+- `in:xw` names XWiki sources in a search.
+- Requests go through the SDK's HTTP client: a read follows redirects, a
+  GET hung up on twice is a protocol error, and error messages carry the
+  status's reason phrase.
+
 ## 0.1.0
 
 The first release, on `knobas:adapter@1.5.0` (knobas `v3.2.9-ux7`).
