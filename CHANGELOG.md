@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.2
+
+On knobas `spec-2638` at `5fc861c0`, after the last change to
+`knobas:adapter@1.8.0`. Needs a knobas at or after that commit: knobas
+refuses 0.2.0 and 0.2.1 from it on, since 1.8.0's `bytes` interface gained
+functions they do not export.
+
+- A page lists the logins its body and comments mention (`{{mention}}`),
+  and the page kind declares where (`mentions`). knobas' Inbox reads only
+  declared mentions, so without it an XWiki mention reached no Inbox. The
+  first sync after the update is a full one, which writes every page with
+  its list.
+
 ## 0.2.1
 
 - A sync no longer reads a password changed in XWiki alone as every page

@@ -34,6 +34,12 @@ pub struct Extra {
     /// `None` on a payload synced before 0.2.0, which names no editor.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub editor: Option<String>,
+    /// The logins of the users the page's body and its comments mention
+    /// (`{{mention}}`), first mention first, each once: what the
+    /// descriptor's `mentions` path names and the Inbox's *mentioned* rule
+    /// reads. Written on every page, empty where none is mentioned.
+    #[serde(default)]
+    pub mentions: Vec<String>,
     /// The page as XWiki renders it, in annotated HTML; `None` when XWiki
     /// could not render it.
     pub html: Option<String>,

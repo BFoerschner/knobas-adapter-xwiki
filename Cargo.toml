@@ -4,7 +4,7 @@ members = ["adapter", "check"]
 
 [workspace.package]
 edition = "2024"
-version = "0.2.1"
+version = "0.2.2"
 
 # The knobas commit whose SDK and host this adapter is built and checked
 # against. The SDK's version is the `knobas:adapter` interface it binds
@@ -12,14 +12,17 @@ version = "0.2.1"
 #
 # A `rev`, not a tag: SDK 1.8.0 is on knobas' `spec-2638` branch, which
 # reaches `main` with knobas PR #2692 and no knobas release names it yet.
+# 0.2.2 moves it to the commit after the last ticket that changed 1.8.0:
+# a component built on an earlier commit exports interfaces the host now
+# finds functions missing from, and is refused.
 # The commit stays fetchable after that PR merges, squashed or not: GitHub
 # keeps `refs/pull/2692/head`, and cargo fetches a full commit hash
 # directly. The next release moves this to the first knobas tag that holds
 # SDK 1.8.0 (the ruling is on knobas issue #2690).
 [workspace.dependencies]
-knobas-adapter-sdk = { git = "https://github.com/BFoerschner/knobas", rev = "4c296a8d0030493be55c3064c172ff85ef0bb7aa" }
-knobas-wasm-host = { git = "https://github.com/BFoerschner/knobas", rev = "4c296a8d0030493be55c3064c172ff85ef0bb7aa" }
-knobas-source = { git = "https://github.com/BFoerschner/knobas", rev = "4c296a8d0030493be55c3064c172ff85ef0bb7aa" }
+knobas-adapter-sdk = { git = "https://github.com/BFoerschner/knobas", rev = "5fc861c023f8b4fa05ff02ccd470f8544635ee31" }
+knobas-wasm-host = { git = "https://github.com/BFoerschner/knobas", rev = "5fc861c023f8b4fa05ff02ccd470f8544635ee31" }
+knobas-source = { git = "https://github.com/BFoerschner/knobas", rev = "5fc861c023f8b4fa05ff02ccd470f8544635ee31" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 chrono = { version = "0.4", default-features = false, features = ["serde", "std"] }

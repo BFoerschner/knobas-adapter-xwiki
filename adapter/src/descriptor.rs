@@ -80,6 +80,7 @@ pub fn descriptor(id: &str, name: &str) -> SourceDescriptor {
         search_aliases: vec!["xw".to_owned()],
         tree_shape: None,
         tree_sections: None,
+        held_shape: None,
     }
 }
 
@@ -98,6 +99,9 @@ pub fn descriptor(id: &str, name: &str) -> SourceDescriptor {
 /// * The **editor** is the display name of whoever made the latest
 ///   version, which the projection draws too: knobas reads it here when it
 ///   searches docs, without calling the component.
+/// * The **mentions** are the logins the page's body and comments mention,
+///   which the Inbox's *mentioned* rule reads (knobas reads no name out of
+///   the text).
 #[must_use]
 pub fn payload_paths() -> KindPaths {
     KindPaths {
@@ -108,12 +112,17 @@ pub fn payload_paths() -> KindPaths {
             kind: PAGE_KIND.to_owned(),
             at: PayloadPath::of([page::EXTRA, "ancestors"]),
             names: vec![PayloadPath::of(["title"])],
+            key: Vec::new(),
         }],
         labels: vec![knobas_adapter_sdk::spi::ListPath {
             at: PayloadPath::of([page::EXTRA, "tags"]),
             entry: PayloadPath::of(Vec::<String>::new()),
         }],
         editor_name: vec![PayloadPath::of([page::EXTRA, "editor"])],
+        mentions: vec![knobas_adapter_sdk::spi::ListPath {
+            at: PayloadPath::of([page::EXTRA, "mentions"]),
+            entry: PayloadPath::of(Vec::<String>::new()),
+        }],
         ..KindPaths::default()
     }
 }
@@ -256,6 +265,7 @@ mod tests {
                 title: "Team".into(),
             }],
             tags: vec!["x".into()],
+            mentions: vec!["MaraLindqvist".into()],
             ..Default::default()
         };
         let payload = serde_json::json!({ "space": "T.Sub", page::EXTRA: extra });
@@ -270,5 +280,17 @@ mod tests {
         );
         assert!(at(&payload, &paths.parent[0].at).is_some_and(|v| v.is_array()));
         assert!(at(&payload, &paths.labels[0].at).is_some_and(|v| v.is_array()));
+        assert_eq!(
+            at(&payload, &paths.mentions[0].at),
+            Some(&serde_json::json!(["MaraLindqvist"]))
+        );
+
+        // A page that mentions no one still carries the list, which the
+        // role data check reads on every page.
+        let none = serde_json::json!({ page::EXTRA: crate::page::Extra::default() });
+        assert_eq!(
+            at(&none, &paths.mentions[0].at),
+            Some(&serde_json::json!([]))
+        );
     }
 }

@@ -395,6 +395,53 @@ async fn refusals(adapter: &knobas_wasm_host::WasmAdapter) {
     );
 }
 
+/// The declared mentions: the seeded page whose comment mentions Mara
+/// (`XWIKI_MENTIONED_PAGE`) lists her login where the descriptor's
+/// `mentions` path points, which is all the Inbox reads; and every page
+/// carries the list.
+fn mentioned(adapter: &knobas_wasm_host::WasmAdapter, items: &[knobas_source::SyncItem]) {
+    let page = format!(
+        "tidewiki:{}",
+        env(
+            "XWIKI_MENTIONED_PAGE",
+            "Tidewater.Engineering.SEPAPayoutRetryDesign.WebHome"
+        )
+    );
+    let login = env("XWIKI_READER_USER", "MaraLindqvist");
+    let template = adapter.template();
+    let Some(path) = template
+        .payload_paths
+        .iter()
+        .find(|p| p.kind == "page")
+        .and_then(|p| p.mentions.first())
+    else {
+        fail("the page kind declares no mentions");
+    };
+    let list = |item: &knobas_source::SyncItem| {
+        path.at
+            .0
+            .iter()
+            .try_fold(&item.payload, |v, seg| v.get(seg))
+            .and_then(serde_json::Value::as_array)
+            .cloned()
+    };
+    if let Some(item) = items.iter().find(|item| list(item).is_none()) {
+        fail(&format!("{} carries no mentions list", item.entity));
+    }
+    let Some(item) = items.iter().find(|item| item.entity.to_string() == page) else {
+        fail(&format!("the sync handed over no {page}"));
+    };
+    let names: Vec<String> = list(item)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|n| n.as_str().map(str::to_owned))
+        .collect();
+    if !names.contains(&login) {
+        fail(&format!("{page} lists mentions {names:?}, not {login}"));
+    }
+    println!("ok   mentions: {page} lists {names:?}; every page carries the list");
+}
+
 async fn live(checked: Checked) {
     let adapter = checked.adapter;
     let source = adapter
@@ -417,6 +464,7 @@ async fn live(checked: Checked) {
         .unwrap_or_else(|e| fail(&format!("full sync: {e}")));
     let items = sink.0;
     println!("ok   full sync: {} items, cursor {cursor}", items.len());
+    mentioned(&adapter, &items);
     for item in &items {
         println!("       {} {:?}", item.entity, item.title);
         if std::env::var_os("CHECK_PATHS").is_some() {
