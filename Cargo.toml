@@ -4,7 +4,7 @@ members = ["adapter", "check"]
 
 [workspace.package]
 edition = "2024"
-version = "0.2.0"
+version = "0.2.1"
 
 # The knobas commit whose SDK and host this adapter is built and checked
 # against. The SDK's version is the `knobas:adapter` interface it binds

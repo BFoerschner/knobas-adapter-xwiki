@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.1
+
+- A sync no longer reads a password changed in XWiki alone as every page
+  deleted. With the login kept from an earlier call, XWiki served the
+  sync's listings as the guest, and the sync handed over every page a
+  guest may not see as deleted. Every listing's answer is now held to the
+  login XWiki says it served (`XWiki-User`), so the sync fails as
+  *unauthorized*, forgets the kept login, and the next call asks again.
+  It costs no request.
+
 ## 0.2.0
 
 On `knobas:adapter@1.8.0` (knobas `spec-2638` at `4c296a8d`, SDK 1.8.0).
