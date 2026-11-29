@@ -29,7 +29,19 @@
 //!    password for the real login: XWiki locks an account behind a captcha
 //!    after three failed logins, and basic auth cannot answer a captcha. The
 //!    battery never performs a write the adapter declares, so it is safe on
-//!    a live wiki.
+//!    a live wiki;
+//! 5. the **refused writes**: as a login that is no admin
+//!    (`XWIKI_READER_USER`, default `MaraLindqvist`, password
+//!    `XWIKI_READER_PASSWORD`, default `tidewater-dev`), an edit of the page
+//!    whose rights deny it (`XWIKI_LOCKED_PAGE`, default the seeded
+//!    `Tidewater.Engineering.PaymentsArchitectureOverview.WebHome`) is
+//!    refused with the reason, and an edit of an open page and a comment
+//!    on the locked one are not.
+//!
+//! **writes** runs through a relay that counts the requests asking whom
+//! the wiki serves the credential as: a full sync, the writes and the
+//! refreshes of one built source ask once (the answer is kept in the
+//! source's memory).
 //!
 //! The instance comes from the environment: `XWIKI_URL` (default
 //! `http://127.0.0.1:8099/xwiki`), `XWIKI_USER` (`knobas`), `XWIKI_PASSWORD`
@@ -38,9 +50,13 @@
 use std::path::{Path, PathBuf};
 
 use knobas_source::contract::{self, Fault, VecSink};
+use knobas_source::grants::WriteAsk;
 use knobas_source::instance::SourceInstance;
+use knobas_source::view::Standing;
 use knobas_source::{AuthMethod, Source};
 use knobas_wasm_host::manifest::{self, Checked, Manifest};
+
+mod relay;
 
 fn usage() -> ! {
     eprintln!("usage: check <static|live> [path/to/knobas-adapter.json]");
@@ -79,7 +95,7 @@ fn instance(fault: Fault) -> SourceInstance {
     let base_url = match fault {
         // Nothing listens on the discard port.
         Fault::Unreachable => "http://127.0.0.1:9".to_owned(),
-        _ => env("XWIKI_URL", "http://127.0.0.1:8099/xwiki"),
+        _ => wiki_url(),
     };
     let secret = env("XWIKI_PASSWORD", "knobas-dev");
     let username = match fault {
@@ -99,6 +115,18 @@ fn instance(fault: Fault) -> SourceInstance {
             "spaces": spaces,
         }),
     }
+}
+
+fn wiki_url() -> String {
+    env("XWIKI_URL", "http://127.0.0.1:8099/xwiki")
+}
+
+/// The instance as a login that is no admin: an admin may edit every page.
+fn reader() -> SourceInstance {
+    let mut instance = instance(Fault::None);
+    instance.config["username"] = env("XWIKI_READER_USER", "MaraLindqvist").into();
+    instance.secret = Some(env("XWIKI_READER_PASSWORD", "tidewater-dev"));
+    instance
 }
 
 #[tokio::main]
@@ -160,9 +188,27 @@ async fn sync_from(checked: Checked, cursor: Option<String>) {
 async fn writes(checked: Checked) {
     use knobas_source::{RefreshAnswer, SourceError, WriteOp};
     let adapter = checked.adapter;
+    // The path the adapter asks whom the wiki serves at: the wiki's REST
+    // resource.
+    let base = wiki_url();
+    let path = base
+        .strip_prefix("http://")
+        .and_then(|rest| rest.find('/').map(|at| &rest[at..]))
+        .unwrap_or("");
+    let relay = relay::Relay::start(&base, format!("{path}/rest/wikis/xwiki")).await;
+    let mut on_relay = instance(Fault::None);
+    on_relay.base_url.clone_from(&relay.base_url);
     let source = adapter
-        .build(instance(Fault::None))
+        .build(on_relay)
         .unwrap_or_else(|e| fail(&format!("the source does not build: {e}")));
+
+    let mut sink = VecSink(Vec::new());
+    source
+        .sync(None, &mut sink)
+        .await
+        .unwrap_or_else(|e| fail(&format!("full sync: {e}")));
+    println!("ok   full sync: {} items", sink.0.len());
+
     let parent = format!(
         "tidewiki:{}",
         env("XWIKI_PARENT", "Tidewater.Showcase.WebHome")
@@ -260,6 +306,57 @@ async fn writes(checked: Checked) {
         fail(&format!("the comments read {said}"));
     }
     println!("ok   read back: the edit and the comment are on the page ({title})");
+
+    match relay.asks() {
+        1 => println!(
+            "ok   who the login is: asked once for a sync, four writes and two refreshes"
+        ),
+        n => fail(&format!(
+            "the wiki was asked who the login is {n} times for one source's calls"
+        )),
+    }
+}
+
+/// The refused writes, as a login that is no admin: the locked page's
+/// edit refused with the reason, an open page's edit and a comment not,
+/// and the answer said to move.
+async fn refusals(adapter: &knobas_wasm_host::WasmAdapter) {
+    let source = adapter
+        .build(reader())
+        .unwrap_or_else(|e| fail(&format!("the source does not build: {e}")));
+    let locked = format!(
+        "tidewiki:{}",
+        env(
+            "XWIKI_LOCKED_PAGE",
+            "Tidewater.Engineering.PaymentsArchitectureOverview.WebHome"
+        )
+    );
+    let open = "tidewiki:Tidewater.Engineering.WebHome";
+    let asks = [
+        WriteAsk::new(&locked, "update_page"),
+        WriteAsk::new(&locked, "comment"),
+        WriteAsk::new(open, "update_page"),
+    ];
+    let answer = source
+        .refused_writes_with_standing(&asks)
+        .await
+        .unwrap_or_else(|e| fail(&format!("refused_writes: {e}")));
+    let refused = &answer.answer;
+    if refused.len() != 1 || !refused[0].refuses(&asks[0]) {
+        fail(&format!(
+            "refused_writes answered {refused:?}; the locked page's edit alone should be refused"
+        ));
+    }
+    if answer.standing != Some(Standing::Moving) {
+        fail(&format!(
+            "refused_writes stood at {:?}, not moving",
+            answer.standing
+        ));
+    }
+    println!(
+        "ok   refused writes: {} {} refused ({:?}), its comment and {open}'s edit not; moving",
+        locked, refused[0].op, refused[0].reason
+    );
 }
 
 async fn live(checked: Checked) {
@@ -347,4 +444,6 @@ async fn live(checked: Checked) {
     })
     .await;
     println!("ok   contract battery");
+
+    refusals(&adapter).await;
 }

@@ -11,4 +11,4 @@ publish = false
 knobas-wasm-host.workspace = true
 knobas-source.workspace = true
 serde_json.workspace = true
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }
