@@ -28,6 +28,12 @@ pub struct Extra {
     /// Display names of the users the page and its comments name, by user
     /// reference (`XWiki.MaraLindqvist` → `Mara Lindqvist`).
     pub people: BTreeMap<String, String>,
+    /// The display name of whoever made the page's latest version
+    /// ([`display_name`] of its `modifier`): what the descriptor's
+    /// `editor_name` path names and the projection draws as the editor.
+    /// `None` on a payload synced before 0.2.0, which names no editor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub editor: Option<String>,
     /// The page as XWiki renders it, in annotated HTML; `None` when XWiki
     /// could not render it.
     pub html: Option<String>,
@@ -96,6 +102,16 @@ pub fn account(reference: &str) -> String {
     local.strip_prefix("XWiki.").unwrap_or(local).to_owned()
 }
 
+/// How a user is named on a page: the display name the sync read from
+/// their profile (`people`), else their login.
+#[must_use]
+pub fn display_name(people: &BTreeMap<String, String>, reference: &str) -> String {
+    people
+        .get(local(reference))
+        .cloned()
+        .unwrap_or_else(|| account(reference))
+}
+
 /// A document reference without its wiki (`xwiki:A.B` → `A.B`).
 #[must_use]
 pub fn local(reference: &str) -> &str {
@@ -134,6 +150,23 @@ pub fn top_space(reference: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_user_is_named_by_the_profile_the_sync_read_else_by_the_login() {
+        let people = BTreeMap::from([(
+            "XWiki.MaraLindqvist".to_owned(),
+            "Mara Lindqvist".to_owned(),
+        )]);
+        assert_eq!(
+            display_name(&people, "xwiki:XWiki.MaraLindqvist"),
+            "Mara Lindqvist"
+        );
+        assert_eq!(
+            display_name(&people, "XWiki.MaraLindqvist"),
+            "Mara Lindqvist"
+        );
+        assert_eq!(display_name(&people, "XWiki.superadmin"), "superadmin");
+    }
 
     #[test]
     fn a_reference_splits_into_spaces_and_a_name() {

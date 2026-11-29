@@ -4,7 +4,7 @@ An external [knobas](https://github.com/BFoerschner/knobas) adapter for
 [XWiki](https://www.xwiki.org). It syncs the pages of the spaces you pick
 into knobas' Docs view, with their comments, tags, authors and page tree,
 and writes comments, section edits and new pages back. It is a WASM
-component, built with knobas' Rust SDK against `knobas:adapter@1.5.0`, and
+component, built with knobas' Rust SDK against `knobas:adapter@1.8.0`, and
 it runs in knobas' sandbox: no disk, no keychain, and HTTP only to the wiki
 you configure.
 
@@ -30,6 +30,9 @@ Tested against XWiki 17.10.15 (LTS) with the XWiki Standard flavor.
    - **Username**: your XWiki login (`MaraLindqvist`, not the display name).
    - **Spaces**: the top-level spaces to sync, e.g. `Tidewater`. Empty syncs
      every space whose pages are not hidden.
+   - **Requests per second** and **Request burst**: how fast knobas sends
+     this wiki's requests, 5 a second with a burst of 10 unless you change
+     them.
 3. *Test connection* says whom XWiki served the credential as. A wrong
    password fails here as *unauthorized* rather than syncing what a guest
    may read.
@@ -66,7 +69,13 @@ code, a macro or any formatting is edited in XWiki; knobas says why.
 
 Writes: `comment`, `update_page` (one section, against the version you
 read; a page someone changed since is held as *moved*) and `create_page`
-(a child page under the one you are on).
+(a child page under the one you are on). A page your login may not edit
+draws its edit disabled, with the reason: the adapter asks XWiki's live
+table results (`XWiki.LiveTableResults`, `doc_hasedit`) and knobas keeps
+the answer, asking again behind it.
+
+Search: `in:xw` (or `in:xwiki`) narrows a search to XWiki sources. `in:wiki`
+is knobas' own alias for its built-in wikis and does not reach this adapter.
 
 Limits worth knowing:
 
@@ -79,6 +88,14 @@ Limits worth knowing:
   caught as moved.
 - Velocity output is rendered as the configured user, as XWiki renders it
   for them.
+- The adapter asks XWiki who the login is once per source and keeps the
+  answer (knobas drops it when you change the source's config or
+  password). A password changed in XWiki alone shows as soon as XWiki
+  refuses a request; on a wiki that lets guests read, that can take until
+  a page guests may not see is read.
+- A comment needs XWiki's *comment* right and a new page the rights of the
+  space it goes in. The live table says neither, so knobas draws those
+  writes as offered, and XWiki's refusal comes when one is sent.
 
 ## Build
 
@@ -90,8 +107,9 @@ scripts/build.sh       # dist/knobas_adapter_xwiki.wasm and dist/knobas-adapter.
 
 `scripts/build.sh` links the crate as a `cdylib` for `wasm32-wasip2` and
 writes the manifest with the artifact's SHA-256. The SDK comes from the
-knobas repository by git tag (`Cargo.toml`), and the tag decides the
-interface version.
+knobas repository by git (`Cargo.toml`), and the SDK's version decides the
+interface version. 0.2.0 pins a commit: SDK 1.8.0 is in no knobas release
+yet. The next release moves to the first knobas tag that holds it.
 
 ## Testing
 
@@ -101,8 +119,10 @@ WASM host, the code the app installs it with, and runs:
 ```sh
 cargo run -p check -- static   # what install checks: manifest, hash, interface, descriptor, roles
 cargo run -p check -- live     # + test_connection, a full sync, the role data check,
-                               #   the docs contract and the whole contract battery
-cargo run -p check -- writes   # + create a page, edit a section, a stale edit, a comment
+                               #   the docs contract, the whole contract battery and
+                               #   the refused edit of a page a login may not edit
+cargo run -p check -- writes   # + a full sync, create a page, edit a section, a stale
+                               #   edit, a comment: the wiki asked who the login is once
 CHECK_CURSOR='…' cargo run -p check -- sync   # one run from a cursor: what it hands over
 ```
 
@@ -110,7 +130,12 @@ CHECK_CURSOR='…' cargo run -p check -- sync   # one run from a cursor: what it
 `http://127.0.0.1:8099/xwiki`), `XWIKI_USER` (`knobas`), `XWIKI_PASSWORD`
 (`knobas-dev`), `XWIKI_SPACES` (`Tidewater`). The battery's *unauthorized*
 case logs in as a user that does not exist, never with a wrong password for
-yours, so it cannot trip the lockout. `writes` leaves one page,
+yours, so it cannot trip the lockout. The refused edit is asked as a
+login that is no admin, `XWIKI_READER_USER` (`MaraLindqvist`) with
+`XWIKI_READER_PASSWORD` (`tidewater-dev`), about `XWIKI_LOCKED_PAGE`
+(`Tidewater.Engineering.PaymentsArchitectureOverview.WebHome`, whose rights
+the seed sets to deny her edit). `writes` runs through a local relay that
+counts the requests asking whom the wiki serves, and leaves one page,
 *Check page <time>*, under `XWIKI_PARENT` (default the showcase).
 
 [`testenv/`](testenv/README.md) runs that XWiki in Docker with Postgres,
@@ -132,9 +157,10 @@ exists and updates when they choose.
 | Path | What |
 |---|---|
 | `adapter/src/lib.rs` | the `Adapter` implementation: config, connection check, writes, export |
-| `adapter/src/descriptor.rs` | the descriptor: kind, declared paths, wiki role, writes, config schema |
-| `adapter/src/http.rs` | `wasi:http` requests and the fault classes |
-| `adapter/src/api.rs` | XWiki's REST API and renderer |
+| `adapter/src/descriptor.rs` | the descriptor: kind, declared paths, wiki role, writes, config schema, search alias |
+| `adapter/src/api.rs` | XWiki's REST API and renderer, over the SDK's HTTP client |
+| `adapter/src/login.rs` | who the credential is, asked once and kept in the source's memory |
+| `adapter/src/refusals.rs` | the edits a login may not make, from XWiki's live table |
 | `adapter/src/sync.rs` | full and incremental syncs, the cursor, a page's payload |
 | `adapter/src/page.rs` | the payload's shape |
 | `adapter/src/annotated.rs` | annotated HTML markers into elements for the reader's hook |

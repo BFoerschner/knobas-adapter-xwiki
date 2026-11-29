@@ -19,7 +19,3 @@ serde.workspace = true
 serde_json.workspace = true
 chrono.workspace = true
 
-# The guest half of `wasi:http` 0.2, the component's one way out. The copy
-# Rust's std for `wasm32-wasip2` resolves, as knobas' own fixture pins it.
-[target.'cfg(target_family = "wasm")'.dependencies]
-wasip2 = "=1.0.4"

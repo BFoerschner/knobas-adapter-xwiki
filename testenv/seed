@@ -663,10 +663,27 @@ def seed():
     ensure_page("Outside.ProductRoadmap", "WebHome", "Product roadmap",
                 "== Q4 ==\n\n* Instant payouts pilot\n* Merchant self-service refunds\n", auth_of["lena"])
 
+    # 6. A page one login may view and not edit: what the adapter's refused
+    # writes are checked against (`check live`). Mara is no admin; a wiki
+    # admin may edit every page whatever its rights say.
+    ensure_object(*LOCKED_PAGE, "XWiki.XWikiRights",
+                  {"users": "XWiki.MaraLindqvist", "levels": "edit"},
+                  {"users": "XWiki.MaraLindqvist", "groups": "", "levels": "edit", "allow": "0"}, admin_auth)
+
     print(f"seed: done, {len(created)} write(s)" if created else "seed: done, nothing to create")
 
 
 # --------------------------------------------------------------------------- verify
+
+LOCKED_PAGE = ("Tidewater.Engineering.PaymentsArchitectureOverview", "WebHome")
+
+
+def may_edit(auth, full_name):
+    """XWiki's live table's `doc_hasedit` for `full_name`, as `auth`: what the adapter reads."""
+    url = (BASE + "/bin/get/XWiki/LiveTableResults?outputSyntax=plain&collist=doc.fullName"
+           "&queryFilters=currentlanguage&offset=1&limit=50&reqNo=1&doc.fullName=" + q(full_name))
+    answer = get_json(url, auth) or {"rows": []}
+    return next((r["doc_hasedit"] for r in answer["rows"] if r["doc_fullName"] == full_name), None)
 
 def verify():
     wait_for_xwiki(seconds=30)
@@ -706,6 +723,12 @@ def verify():
     check("Macros page renders the included snippet inline", "lives on" in html)
 
     check("Outside.WebHome exists", get_json(page_url("Outside", "WebHome"), ADMIN) is not None)
+
+    locked = ".".join(LOCKED_PAGE)
+    mara = ("MaraLindqvist", PEOPLE_PASSWORD)
+    check(f"Mara may not edit {locked}", may_edit(mara, locked) is False)
+    check("Mara may edit Tidewater.Engineering.WebHome", may_edit(mara, "Tidewater.Engineering.WebHome") is True)
+    check(f"knobas (admin) may edit {locked}", may_edit(ADMIN, locked) is True)
 
     status, _ = request("GET", page_url("Tidewater", "WebHome"), ("knobas", "not-the-password"))
     check("a wrong password gets 401 on a page resource", status == 401)
