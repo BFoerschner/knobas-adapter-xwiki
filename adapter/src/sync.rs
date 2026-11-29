@@ -14,7 +14,7 @@
 //! and nothing deleted it hands nothing and answers the cursor it was given,
 //! unchanged, even when pages outside the synced spaces changed.
 //!
-//! **The cursor** is `{"v":2,"since":<ms>,"pages":[…]}`: the newest instant
+//! **The cursor** is `{"v":3,"since":<ms>,"pages":[…]}`: the newest instant
 //! of XWiki's modification list the sync has read past, and the full name
 //! of every page the source holds. A full sync takes the instant before its
 //! walk; an incremental one moves it to the newest modification in scope it
@@ -49,9 +49,10 @@ pub struct Position {
 }
 
 impl Position {
-    /// 2 since the page set; a cursor of version 1 is read as none, so the
-    /// first sync after the upgrade is a full one.
-    const VERSION: u32 = 2;
+    /// 2 since the page set, 3 since a page's payload names its editor
+    /// (0.2.0). A cursor of an older version is read as none, so the first
+    /// sync after the upgrade is a full one, which writes every page again.
+    const VERSION: u32 = 3;
 
     /// Read a cursor; one this adapter did not write is a full sync.
     #[must_use]
@@ -226,12 +227,16 @@ impl Run<'_> {
                 .unwrap_or_else(|| top.clone()),
             key: top,
         };
+        let editor = modifier
+            .as_deref()
+            .map(|reference| page::display_name(&people, reference));
         let extra = Extra {
             space,
             ancestors,
             tags,
             comments,
             people,
+            editor,
             html: rendered,
             origin: self.client.origin(),
             pages,
@@ -581,13 +586,18 @@ mod tests {
     #[test]
     fn a_cursor_round_trips_and_a_foreign_one_is_a_full_sync() {
         let c = Position::write(1_787_400_300_000, BTreeSet::from(["A.WebHome".to_owned()]));
-        assert_eq!(c, r#"{"v":2,"since":1787400300000,"pages":["A.WebHome"]}"#);
+        assert_eq!(c, r#"{"v":3,"since":1787400300000,"pages":["A.WebHome"]}"#);
         assert_eq!(Position::read(&c).map(|p| p.since), Some(1_787_400_300_000));
         assert_eq!(Position::read("5"), None);
         assert_eq!(
             Position::read(r#"{"v":1,"since":1}"#),
             None,
             "a version 1 cursor is a full sync"
+        );
+        assert_eq!(
+            Position::read(r#"{"v":2,"since":1,"pages":["A.WebHome"]}"#),
+            None,
+            "a cursor 0.1.0 wrote is a full sync, so every page gets its editor"
         );
     }
 

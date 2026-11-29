@@ -557,15 +557,7 @@ pub fn project(kind: &str, payload: &Value) -> Option<DocContent> {
     payload.get(page::EXTRA)?;
     let extra = page::extra(payload);
     let blocks = body(&extra, source);
-    let name = |reference: Option<&str>| {
-        reference.map(|r| {
-            extra
-                .people
-                .get(page::local(r))
-                .cloned()
-                .unwrap_or_else(|| page::account(r))
-        })
-    };
+    let name = |reference: Option<&str>| reference.map(|r| page::display_name(&extra.people, r));
     let version = payload.get("majorVersion").and_then(Value::as_u64);
     let modifier = payload.get("modifier").and_then(Value::as_str);
     let creator = payload.get("creator").and_then(Value::as_str);
@@ -611,7 +603,9 @@ pub fn project(kind: &str, payload: &Value) -> Option<DocContent> {
         .collect();
     Some(DocContent {
         version,
-        editor_name: name(modifier),
+        // The payload's own field, which the descriptor's `editor_name`
+        // path names: knobas reads it there and holds the two equal.
+        editor_name: extra.editor.clone(),
         labels: extra.tags.clone(),
         blocks,
         comments,
@@ -693,6 +687,7 @@ mod tests {
                 "XWiki.MaraLindqvist".to_owned(),
                 "Mara Lindqvist".to_owned(),
             )]),
+            editor: Some("Mara Lindqvist".into()),
             ..Extra::default()
         }
     }

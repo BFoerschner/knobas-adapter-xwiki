@@ -9,8 +9,7 @@
 //! | Module | What it does |
 //! |---|---|
 //! | [`descriptor`] | what the adapter declares: kinds, paths, the wiki role, writes, config |
-//! | [`http`] | the one way out, `wasi:http` |
-//! | [`api`] | XWiki's REST API and renderer |
+//! | [`api`] | XWiki's REST API and renderer, over the SDK's HTTP client |
 //! | [`sync`] | full and incremental syncs, a page's payload |
 //! | [`page`] | what a page's payload holds |
 //! | [`annotated`] | XWiki's annotated HTML made readable by the shared reader |
@@ -21,7 +20,6 @@ pub mod annotated;
 pub mod api;
 pub mod descriptor;
 pub mod docs;
-pub mod http;
 pub mod markup;
 pub mod page;
 pub mod sync;

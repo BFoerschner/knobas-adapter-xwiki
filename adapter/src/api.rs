@@ -3,20 +3,26 @@
 //!
 //! `base` is the XWiki web application's root, as the reader typed it:
 //! `https://wiki.example.com/xwiki`, or the host alone for an XWiki
-//! deployed at the server's root. Every call goes through [`crate::http`],
-//! so the host attaches the credential and paces the requests.
+//! deployed at the server's root. Every request goes through the SDK's
+//! HTTP client ([`knobas_adapter_sdk::http`]): the host attaches the
+//! credential, paces the requests and answers each fault the way it does
+//! for knobas' own adapters, and the client reads a status into the fault
+//! classes (401 and 403 the credential's, a 404 a protocol error carrying
+//! it, a write that got no answer unconfirmed).
 
 use knobas_adapter_sdk::SourceError;
+use knobas_adapter_sdk::http::{self, Request, Response};
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::http::{self, Body, Method, encode};
 use crate::page;
 
 /// One configured wiki.
 pub struct Client {
     /// The web app root, no trailing slash.
     pub base: String,
+    /// The SDK's client for `base`.
+    http: http::Client,
     /// The wiki of a farm; `xwiki` is the main one.
     pub wiki: String,
     /// Results per listing request.
@@ -95,6 +101,7 @@ impl Client {
             base.truncate(at);
         }
         Self {
+            http: http::Client::new(&base),
             base,
             wiki: wiki.to_owned(),
             page_size: page_size.clamp(1, 100),
@@ -114,8 +121,9 @@ impl Client {
         }
     }
 
+    /// The path of a resource of the configured wiki, under the base URL.
     fn rest(&self, path: &str) -> String {
-        format!("{}/rest/wikis/{}{path}", self.base, encode(&self.wiki))
+        format!("/rest/wikis/{}{path}", encode(&self.wiki))
     }
 
     /// The REST path of a page: `/spaces/A/spaces/B/pages/C`.
@@ -131,17 +139,18 @@ impl Client {
         path
     }
 
-    fn get(&self, url: &str, what: &str) -> Result<http::Response, SourceError> {
-        http::check(http::send(Method::Get, url, None)?, what)
+    fn get(&self, path: &str) -> Result<Response, SourceError> {
+        self.http.send(self.http.get(path))
     }
 
     /// A GET that answers `None` for a 404.
-    fn get_found(&self, url: &str, what: &str) -> Result<Option<http::Response>, SourceError> {
-        let response = http::send(Method::Get, url, None)?;
-        if response.status == 404 {
-            return Ok(None);
-        }
-        http::check(response, what).map(Some)
+    fn get_found(&self, path: &str) -> Result<Option<Response>, SourceError> {
+        found(self.get(path))
+    }
+
+    /// Send a write; its answer must be a success.
+    fn write(&self, request: Request) -> Result<Response, SourceError> {
+        self.http.send(request)
     }
 
     /// The server's version, from the REST root.
@@ -151,19 +160,17 @@ impl Client {
     /// The request's fault, or a protocol error naming a base URL that does
     /// not answer as XWiki's REST API.
     pub fn version(&self) -> Result<String, SourceError> {
-        let url = format!("{}/rest/", self.base);
+        let url = self.http.url_for("/rest/");
         let not_xwiki = || {
             SourceError::protocol(format!(
                 "{url} does not answer as XWiki's REST API: the base URL is the XWiki web app, \
                  usually ending in /xwiki"
             ))
         };
-        let response = http::send(Method::Get, &url, None)?;
-        if response.status == 404 {
-            return Err(not_xwiki());
-        }
-        let root: Value = http::check(response, "the REST root")?
-            .json("the REST root")
+        let root: Value = self
+            .get_found("/rest/")?
+            .ok_or_else(not_xwiki)?
+            .json()
             .map_err(|_| not_xwiki())?;
         Ok(root
             .get("version")
@@ -184,8 +191,7 @@ impl Client {
     ///
     /// The request's fault; a `401` or `403` is unauthorized.
     pub fn current_user(&self) -> Result<Option<String>, SourceError> {
-        let url = format!("{}/rest/wikis/{}", self.base, encode(&self.wiki));
-        let response = self.get(&url, "the wiki")?;
+        let response = self.get(&self.rest(""))?;
         Ok(response
             .header("xwiki-user")
             .map(str::trim)
@@ -203,14 +209,12 @@ impl Client {
         let mut out = Vec::new();
         let mut start = 0u32;
         loop {
-            let mut url = self.rest(&format!("/pages?start={start}&number={}", self.page_size));
+            let mut path = self.rest(&format!("/pages?start={start}&number={}", self.page_size));
             if let Some(space) = space {
-                url.push_str("&space=");
-                url.push_str(&encode(space));
+                path.push_str("&space=");
+                path.push_str(&encode(space));
             }
-            let batch: Summaries = self
-                .get(&url, "the page listing")?
-                .json("the page listing")?;
+            let batch: Summaries = self.get(&path)?.json()?;
             let n = batch.page_summaries.len();
             out.extend(batch.page_summaries);
             if n < self.page_size as usize {
@@ -230,13 +234,11 @@ impl Client {
         let mut out = Vec::new();
         let mut start = 0u32;
         loop {
-            let url = self.rest(&format!(
+            let path = self.rest(&format!(
                 "/modifications?date={since}&start={start}&number={}",
                 self.page_size
             ));
-            let batch: History = self
-                .get(&url, "the modification list")?
-                .json("the modification list")?;
+            let batch: History = self.get(&path)?.json()?;
             let n = batch.history_summaries.len();
             out.extend(
                 batch
@@ -261,10 +263,9 @@ impl Client {
     ///
     /// The request's fault.
     pub fn newest_modification(&self) -> Result<Option<i64>, SourceError> {
-        let url = self.rest("/modifications?start=0&number=1");
         let batch: History = self
-            .get(&url, "the modification list")?
-            .json("the modification list")?;
+            .get(&self.rest("/modifications?start=0&number=1"))?
+            .json()?;
         Ok(batch.history_summaries.first().map(|m| m.modified))
     }
 
@@ -274,9 +275,8 @@ impl Client {
     ///
     /// The request's fault.
     pub fn page(&self, full_name: &str) -> Result<Option<Value>, SourceError> {
-        let url = self.rest(&Self::page_path(full_name));
-        match self.get_found(&url, "a page")? {
-            Some(response) => response.json("a page").map(Some),
+        match self.get_found(&self.rest(&Self::page_path(full_name)))? {
+            Some(response) => response.json().map(Some),
             None => Ok(None),
         }
     }
@@ -287,11 +287,11 @@ impl Client {
     ///
     /// The request's fault.
     pub fn comments(&self, full_name: &str) -> Result<Vec<page::Comment>, SourceError> {
-        let url = self.rest(&format!("{}/comments", Self::page_path(full_name)));
-        let Some(response) = self.get_found(&url, "a page's comments")? else {
+        let path = self.rest(&format!("{}/comments", Self::page_path(full_name)));
+        let Some(response) = self.get_found(&path)? else {
             return Ok(Vec::new());
         };
-        let comments: Comments = response.json("a page's comments")?;
+        let comments: Comments = response.json()?;
         Ok(comments
             .comments
             .into_iter()
@@ -311,11 +311,11 @@ impl Client {
     ///
     /// The request's fault.
     pub fn tags(&self, full_name: &str) -> Result<Vec<String>, SourceError> {
-        let url = self.rest(&format!("{}/tags", Self::page_path(full_name)));
-        let Some(response) = self.get_found(&url, "a page's tags")? else {
+        let path = self.rest(&format!("{}/tags", Self::page_path(full_name)));
+        let Some(response) = self.get_found(&path)? else {
             return Ok(Vec::new());
         };
-        let tags: Tags = response.json("a page's tags")?;
+        let tags: Tags = response.json()?;
         Ok(tags.tags.into_iter().map(|t| t.name).collect())
     }
 
@@ -325,25 +325,21 @@ impl Client {
     ///
     /// # Errors
     ///
-    /// A transport fault, or a refused credential.
+    /// A transport fault, or a refused credential. XWiki sends a `bin/`
+    /// request it serves as the guest, where guests may not view, to its
+    /// login form, which the client follows: that is the credential's
+    /// fault too, never the page's body.
     pub fn render(&self, full_name: &str) -> Result<Option<String>, SourceError> {
         let (spaces, name) = page::split(full_name);
-        let mut url = format!("{}/bin/get", self.base);
+        let mut path = "/bin/get".to_owned();
         for space in spaces {
-            url.push('/');
-            url.push_str(&encode(&space));
+            path.push('/');
+            path.push_str(&encode(&space));
         }
-        url.push('/');
-        url.push_str(&encode(&name));
-        url.push_str("?xpage=plain&outputSyntax=annotatedhtml&outputSyntaxVersion=5.0");
-        let response = http::send(Method::Get, &url, None)?;
-        match response.status {
-            200..=299 => Ok(Some(response.text())),
-            401 | 403 => Err(SourceError::Unauthorized {
-                status: Some(response.status),
-            }),
-            _ => Ok(None),
-        }
+        path.push('/');
+        path.push_str(&encode(&name));
+        path.push_str("?xpage=plain&outputSyntax=annotatedhtml&outputSyntaxVersion=5.0");
+        rendering(self.http.exchange(self.http.get(&path))?)
     }
 
     /// A user's display name, `None` when the profile has none.
@@ -352,14 +348,14 @@ impl Client {
     ///
     /// The request's fault.
     pub fn user_name(&self, reference: &str) -> Result<Option<String>, SourceError> {
-        let url = self.rest(&format!(
+        let path = self.rest(&format!(
             "{}/objects/XWiki.XWikiUsers/0",
             Self::page_path(page::local(reference))
         ));
-        let Some(response) = self.get_found(&url, "a user profile")? else {
+        let Some(response) = self.get_found(&path)? else {
             return Ok(None);
         };
-        let object: Value = response.json("a user profile")?;
+        let object: Value = response.json()?;
         let property = |name: &str| {
             object
                 .get("properties")
@@ -384,10 +380,10 @@ impl Client {
     ///
     /// # Errors
     ///
-    /// The request's fault. A write is sent once: a timeout after it left is
-    /// the transport's to classify.
+    /// The request's fault. A write is sent once: one that left and got no
+    /// answer is unconfirmed, for a person to check.
     pub fn put_page(&self, full_name: &str, title: &str, content: &str) -> Result<(), SourceError> {
-        let url = self.rest(&Self::page_path(full_name));
+        let path = self.rest(&Self::page_path(full_name));
         // JSON, not a form: XWiki asks a form write for its CSRF token, and
         // a JSON one for none (basic auth is no cookie a page could ride).
         let body = serde_json::json!({
@@ -395,17 +391,8 @@ impl Client {
             "syntax": "xwiki/2.1",
             "content": content,
             "comment": "Edited in knobas",
-        })
-        .to_string();
-        let response = http::send(
-            Method::Put,
-            &url,
-            Some(Body {
-                content_type: "application/json",
-                bytes: body.as_bytes(),
-            }),
-        )?;
-        http::check(response, "writing a page").map(|_| ())
+        });
+        self.write(self.http.put(&path).json(&body)).map(|_| ())
     }
 
     /// Add a comment to a page; the answer is the new comment's id.
@@ -414,26 +401,110 @@ impl Client {
     ///
     /// The request's fault.
     pub fn post_comment(&self, full_name: &str, text: &str) -> Result<Option<u64>, SourceError> {
-        let url = self.rest(&format!("{}/comments", Self::page_path(full_name)));
-        let body = serde_json::json!({ "text": text }).to_string();
-        let response = http::send(
-            Method::Post,
-            &url,
-            Some(Body {
-                content_type: "application/json",
-                bytes: body.as_bytes(),
-            }),
-        )?;
-        let response = http::check(response, "adding a comment")?;
+        let path = self.rest(&format!("{}/comments", Self::page_path(full_name)));
+        let body = serde_json::json!({ "text": text });
+        let response = self.write(self.http.post(&path).json(&body))?;
         Ok(serde_json::from_slice::<Value>(&response.body)
             .ok()
             .and_then(|c| c.get("id").and_then(Value::as_u64)))
     }
 }
 
+/// A read's answer, `None` for a 404.
+fn found(answer: Result<Response, SourceError>) -> Result<Option<Response>, SourceError> {
+    match answer {
+        Ok(response) => Ok(Some(response)),
+        Err(error) if error.status() == Some(404) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// A rendering's answer read: the page's HTML, `None` for an answer that is
+/// no rendering, and the credential's fault for a refusal or a login form.
+fn rendering(response: Response) -> Result<Option<String>, SourceError> {
+    match response.status {
+        401 | 403 => Err(SourceError::Unauthorized {
+            status: Some(response.status),
+        }),
+        _ if response.url.contains("/bin/login/") => Err(SourceError::unauthorized()),
+        200..=299 => Ok(Some(response.text())),
+        _ => Ok(None),
+    }
+}
+
+/// Percent-encode one URL path segment or query value (RFC 3986 unreserved
+/// characters pass, every other byte is `%XX`). Not the SDK's
+/// `Request::query`, which form-encodes a space as `+`: XWiki reads a path
+/// segment, where `+` is a plus.
+#[must_use]
+pub fn encode(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                out.push(byte as char);
+            }
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn answer(status: u16, url: &str) -> Response {
+        Response {
+            status,
+            headers: Vec::new(),
+            body: b"<p>page</p>".to_vec(),
+            url: url.to_owned(),
+        }
+    }
+
+    #[test]
+    fn a_segment_is_encoded_byte_by_byte() {
+        assert_eq!(encode("Tidewater"), "Tidewater");
+        assert_eq!(encode("On-call handbook"), "On-call%20handbook");
+        assert_eq!(encode("a/b.c"), "a%2Fb.c");
+        assert_eq!(encode("Zürich"), "Z%C3%BCrich");
+    }
+
+    #[test]
+    fn a_404_is_no_page_and_other_faults_stay_faults() {
+        let not_found = SourceError::Protocol {
+            status: Some(404),
+            message: "HTTP 404 Not Found".into(),
+        };
+        assert!(matches!(found(Err(not_found)), Ok(None)));
+        assert!(matches!(
+            found(Err(SourceError::Unauthorized { status: Some(401) })),
+            Err(SourceError::Unauthorized { .. })
+        ));
+        assert!(found(Ok(answer(200, "http://w/x"))).unwrap().is_some());
+    }
+
+    #[test]
+    fn a_rendering_followed_to_the_login_form_is_the_credential_s_fault() {
+        let page = "http://w/xwiki/bin/get/A/WebHome?xpage=plain";
+        assert_eq!(
+            rendering(answer(200, page)).unwrap().as_deref(),
+            Some("<p>page</p>")
+        );
+        assert!(matches!(rendering(answer(500, page)), Ok(None)));
+        assert!(matches!(
+            rendering(answer(403, page)),
+            Err(SourceError::Unauthorized { status: Some(403) })
+        ));
+        assert!(matches!(
+            rendering(answer(
+                200,
+                "http://w/xwiki/bin/login/XWiki/XWikiLogin?xredirect=%2Fxwiki%2Fbin%2Fget%2FA"
+            )),
+            Err(SourceError::Unauthorized { .. })
+        ));
+    }
 
     #[test]
     fn a_pasted_address_is_cut_to_the_web_app() {
