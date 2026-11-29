@@ -308,9 +308,9 @@ async fn writes(checked: Checked) {
     println!("ok   read back: the edit and the comment are on the page ({title})");
 
     match relay.asks() {
-        1 => println!(
-            "ok   who the login is: asked once for a sync, four writes and two refreshes"
-        ),
+        1 => {
+            println!("ok   who the login is: asked once for a sync, four writes and two refreshes")
+        }
         n => fail(&format!(
             "the wiki was asked who the login is {n} times for one source's calls"
         )),
