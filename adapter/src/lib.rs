@@ -25,10 +25,14 @@ pub mod docs;
 pub mod login;
 pub mod markup;
 pub mod page;
+pub mod refusals;
 pub mod sync;
 
+use std::collections::BTreeMap;
+
 use knobas_adapter_sdk::spi::docs::{DocContent, EditRefused, SectionEdit};
-use knobas_adapter_sdk::spi::view::SourceView;
+use knobas_adapter_sdk::spi::grants::{RefusedWrite, WriteAsk};
+use knobas_adapter_sdk::spi::view::{SourceView, Standing, WithStanding};
 use knobas_adapter_sdk::{
     Adapter, ConnectionInfo, Cursor, Instance, RefreshAnswer, Sink, SourceDescriptor, SourceError,
     WriteOp, WriteReceipt,
@@ -106,6 +110,27 @@ impl XWiki {
     /// `answer`, the kept login forgotten when the wiki refused it.
     fn kept_unless_refused<T>(&self, answer: Result<T, SourceError>) -> Result<T, SourceError> {
         login::forgetting_on_refusal(&*self.kept, answer)
+    }
+
+    /// The edits among `asks` the login may not make, from the wiki's live
+    /// table ([`refusals`]); `None` when the wiki answers no table.
+    fn refused_edits(&self, asks: &[WriteAsk]) -> Result<Option<Vec<RefusedWrite>>, SourceError> {
+        let pages = refusals::pages_asked(asks, &self.id);
+        if pages.is_empty() {
+            return Ok(Some(Vec::new()));
+        }
+        // A guest's table would say the guest may edit nothing.
+        let login = self.who_am_i()?;
+        let mut editable = BTreeMap::new();
+        for (entity, full_name) in pages {
+            let Some(answer) = self.client.live_table(&refusals::table_query(full_name))? else {
+                return Ok(None);
+            };
+            if let Some(may) = refusals::may_edit(&answer, full_name) {
+                editable.insert(entity.to_owned(), may);
+            }
+        }
+        Ok(Some(refusals::refused(asks, &editable, &login)))
     }
 
     fn update_page(
@@ -262,6 +287,19 @@ impl Adapter for XWiki {
             ))),
         };
         self.kept_unless_refused(receipt)
+    }
+
+    /// Rights move when someone changes them in XWiki: knobas answers the
+    /// next ask from what it kept and asks again behind it. A wiki with no
+    /// live table says nothing, and nothing is kept.
+    fn refused_writes(
+        &self,
+        asks: &[WriteAsk],
+    ) -> Result<WithStanding<Vec<RefusedWrite>>, SourceError> {
+        Ok(match self.kept_unless_refused(self.refused_edits(asks))? {
+            Some(refused) => WithStanding::at(refused, Standing::Moving),
+            None => WithStanding::unsaid(Vec::new()),
+        })
     }
 
     fn reachable_transitions(&self, entity: &str) -> Result<Vec<String>, SourceError> {

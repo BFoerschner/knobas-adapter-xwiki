@@ -153,9 +153,18 @@ mod tests {
 
     #[test]
     fn a_user_is_named_by_the_profile_the_sync_read_else_by_the_login() {
-        let people = BTreeMap::from([("XWiki.MaraLindqvist".to_owned(), "Mara Lindqvist".to_owned())]);
-        assert_eq!(display_name(&people, "xwiki:XWiki.MaraLindqvist"), "Mara Lindqvist");
-        assert_eq!(display_name(&people, "XWiki.MaraLindqvist"), "Mara Lindqvist");
+        let people = BTreeMap::from([(
+            "XWiki.MaraLindqvist".to_owned(),
+            "Mara Lindqvist".to_owned(),
+        )]);
+        assert_eq!(
+            display_name(&people, "xwiki:XWiki.MaraLindqvist"),
+            "Mara Lindqvist"
+        );
+        assert_eq!(
+            display_name(&people, "XWiki.MaraLindqvist"),
+            "Mara Lindqvist"
+        );
         assert_eq!(display_name(&people, "XWiki.superadmin"), "superadmin");
     }
 

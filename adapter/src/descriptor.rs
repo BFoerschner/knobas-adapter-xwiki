@@ -183,7 +183,8 @@ mod tests {
     #[test]
     fn the_editor_path_and_the_search_alias_pass_install_s_checks() {
         let d = descriptor("tidewiki", "Tidewater wiki");
-        knobas_adapter_sdk::spi::docs::check_editor_name(&d).expect("the editor path is well formed");
+        knobas_adapter_sdk::spi::docs::check_editor_name(&d)
+            .expect("the editor path is well formed");
         knobas_adapter_sdk::spi::search_aliases::check(&d).expect("the aliases are well spelled");
         assert_eq!(d.payload_paths[0].editor_name.len(), 1);
         assert_eq!(d.search_aliases, ["xw"]);
@@ -221,14 +222,20 @@ mod tests {
         });
         let path = &payload_paths().editor_name[0];
         let drawn = crate::docs::project(PAGE_KIND, &payload).expect("a page");
-        assert_eq!(at(&payload, path).and_then(|v| v.as_str()), Some("Mara Lindqvist"));
+        assert_eq!(
+            at(&payload, path).and_then(|v| v.as_str()),
+            Some("Mara Lindqvist")
+        );
         assert_eq!(drawn.editor_name.as_deref(), Some("Mara Lindqvist"));
 
         // A payload synced before the field existed names no editor either way.
         let mut old = payload.clone();
         old[page::EXTRA].as_object_mut().unwrap().remove("editor");
         assert_eq!(at(&old, path), None);
-        assert_eq!(crate::docs::project(PAGE_KIND, &old).unwrap().editor_name, None);
+        assert_eq!(
+            crate::docs::project(PAGE_KIND, &old).unwrap().editor_name,
+            None
+        );
     }
 
     /// Every declared path lands on a page payload the sync writes. The

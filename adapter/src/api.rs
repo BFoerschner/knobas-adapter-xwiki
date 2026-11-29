@@ -376,6 +376,19 @@ impl Client {
         Ok((!name.is_empty()).then_some(name))
     }
 
+    /// The live table's answer at `path` (a [`crate::refusals::table_query`]),
+    /// `None` when the wiki answers no table: a 404, or a body that is not
+    /// its JSON.
+    ///
+    /// # Errors
+    ///
+    /// The request's fault; a `401` or `403` is unauthorized.
+    pub fn live_table(&self, path: &str) -> Result<Option<Value>, SourceError> {
+        Ok(self
+            .get_found(path)?
+            .and_then(|response| response.json::<Value>().ok()))
+    }
+
     /// Write a page's title and source, creating it when it does not exist.
     ///
     /// # Errors

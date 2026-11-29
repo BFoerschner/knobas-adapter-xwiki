@@ -210,7 +210,11 @@ mod tests {
         let wiki = Wiki::serving(None);
         assert!(verified_now(&store, Some("MaraLindqvist"), || wiki.ask()).is_err());
         assert_eq!(wiki.asks.get(), 1);
-        assert_eq!(store.get(), None, "the guest's answer forgets the kept login");
+        assert_eq!(
+            store.get(),
+            None,
+            "the guest's answer forgets the kept login"
+        );
     }
 
     #[test]
