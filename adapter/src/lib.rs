@@ -3,7 +3,7 @@
 //! back.
 //!
 //! Built as a WASM component for `wasm32-wasip2` against
-//! `knobas:adapter@1.5.0` with knobas' Rust SDK, and installed into knobas
+//! `knobas:adapter@1.8.0` with knobas' Rust SDK, and installed into knobas
 //! from a GitHub release (`knobas-adapter.json` beside the `.wasm`).
 //!
 //! | Module | What it does |
@@ -13,6 +13,8 @@
 //! | [`sync`] | full and incremental syncs, a page's payload |
 //! | [`page`] | what a page's payload holds |
 //! | [`annotated`] | XWiki's annotated HTML made readable by the shared reader |
+//! | [`login`] | who the credential is, asked once and kept |
+//! | [`refusals`] | the writes the login may not make on a page |
 //! | [`docs`] | the docs projection and the section edit |
 //! | [`markup`] | XWiki 2.1 sections and escaping, for the writes |
 
@@ -20,6 +22,7 @@ pub mod annotated;
 pub mod api;
 pub mod descriptor;
 pub mod docs;
+pub mod login;
 pub mod markup;
 pub mod page;
 pub mod sync;
@@ -54,7 +57,8 @@ impl Default for Config {
 }
 
 /// One configured XWiki, for one call. The host makes a new one for every
-/// call, so nothing is kept between calls but the cursor.
+/// call; between calls it keeps the cursor and the source's memory, which
+/// holds the verified login ([`login`]).
 pub struct XWiki {
     id: String,
     name: String,
@@ -63,6 +67,8 @@ pub struct XWiki {
     /// reads it with an empty config at install.
     config: Result<Config, String>,
     client: api::Client,
+    /// Where the verified login is kept between calls.
+    kept: Box<dyn login::Kept>,
 }
 
 impl XWiki {
@@ -89,23 +95,17 @@ impl XWiki {
             .ok_or_else(|| SourceError::protocol(format!("{entity} is not a page of {}", self.id)))
     }
 
-    /// Who the credential is. XWiki serves a request whose basic auth it
-    /// refuses as the guest, with `200` where guests may read, so a wrong
-    /// password would read as a working one: this asks whom XWiki served
-    /// ([`api::Client::current_user`]) and holds it to the configured login.
+    /// Who the credential is: the configured login, once the wiki has
+    /// served the credential as it, asked once and kept ([`login`]).
     fn who_am_i(&self) -> Result<String, SourceError> {
-        let username = self
-            .config()?
-            .username
-            .clone()
-            .filter(|u| !u.trim().is_empty())
-            .ok_or_else(SourceError::unauthorized)?;
-        let current = self.client.current_user()?;
-        if current.as_deref().map(page::account).as_deref() == Some(username.as_str()) {
-            Ok(username)
-        } else {
-            Err(SourceError::Unauthorized { status: Some(401) })
-        }
+        login::verified(&*self.kept, self.config()?.username.as_deref(), || {
+            self.client.current_user()
+        })
+    }
+
+    /// `answer`, the kept login forgotten when the wiki refused it.
+    fn kept_unless_refused<T>(&self, answer: Result<T, SourceError>) -> Result<T, SourceError> {
+        login::forgetting_on_refusal(&*self.kept, answer)
     }
 
     fn update_page(
@@ -211,6 +211,7 @@ impl Adapter for XWiki {
             id: instance.id,
             name: instance.display_name,
             config,
+            kept: Box::new(login::Memory),
         }
     }
 
@@ -220,7 +221,10 @@ impl Adapter for XWiki {
 
     fn test_connection(&self) -> Result<ConnectionInfo, SourceError> {
         let version = self.client.version()?;
-        let account = self.who_am_i()?;
+        // Asked whatever is kept: the reader asks whom the wiki serves now.
+        let account = login::verified_now(&*self.kept, self.config()?.username.as_deref(), || {
+            self.client.current_user()
+        })?;
         Ok(ConnectionInfo {
             account: Some(account),
             server_version: Some(format!("XWiki {version}")),
@@ -234,12 +238,12 @@ impl Adapter for XWiki {
         // A guest sees what a guest may: refuse rather than mirror a
         // partial wiki under a password that no longer works.
         self.who_am_i()?;
-        self.run()?.sync(cursor.as_deref(), sink)
+        self.kept_unless_refused(self.run()?.sync(cursor.as_deref(), sink))
     }
 
     fn write(&self, op: WriteOp) -> Result<WriteReceipt, SourceError> {
         self.who_am_i()?;
-        match op {
+        let receipt = match op {
             WriteOp::UpdatePage {
                 entity,
                 base_version,
@@ -256,7 +260,8 @@ impl Adapter for XWiki {
                 "the xwiki adapter does not perform {}",
                 other.identifier()
             ))),
-        }
+        };
+        self.kept_unless_refused(receipt)
     }
 
     fn reachable_transitions(&self, entity: &str) -> Result<Vec<String>, SourceError> {
@@ -279,8 +284,8 @@ impl Adapter for XWiki {
         self.who_am_i()?;
         let full_name = self.full_name(entity)?;
         let run = self.run()?;
-        let index = run.index()?;
-        Ok(match run.item(&index, full_name)? {
+        let item = run.index().and_then(|index| run.item(&index, full_name));
+        Ok(match self.kept_unless_refused(item)? {
             Some(item) => RefreshAnswer::Item(item),
             None => RefreshAnswer::Gone,
         })
