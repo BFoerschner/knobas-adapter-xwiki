@@ -31,7 +31,7 @@ cat > "$dist/knobas-adapter.json" <<EOF
 {
   "adapter_kind": "xwiki",
   "adapter_version": "$version",
-  "interface_version": "1.8.0",
+  "interface_version": "1.9.0",
   "artifact": { "file": "$artifact", "sha256": "$sha" },
   "hosts": ["{base_url}"],
   "limits": { "deadline_secs": 900, "memory_mib": 256 }
@@ -39,4 +39,4 @@ cat > "$dist/knobas-adapter.json" <<EOF
 EOF
 
 echo "dist/$artifact  $(wc -c < "$dist/$artifact" | tr -d ' ') bytes  sha256 $sha"
-echo "dist/knobas-adapter.json  xwiki $version on knobas:adapter@1.8.0"
+echo "dist/knobas-adapter.json  xwiki $version on knobas:adapter@1.9.0"

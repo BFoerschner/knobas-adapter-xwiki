@@ -4,7 +4,7 @@ An external [knobas](https://github.com/BFoerschner/knobas) adapter for
 [XWiki](https://www.xwiki.org). It syncs the pages of the spaces you pick
 into knobas' Docs view, with their comments, tags, authors and page tree,
 and writes comments, section edits and new pages back. It is a WASM
-component, built with knobas' Rust SDK against `knobas:adapter@1.8.0`, and
+component, built with knobas' Rust SDK against `knobas:adapter@1.9.0`, and
 it runs in knobas' sandbox: no disk, no keychain, and HTTP only to the wiki
 you configure.
 
@@ -113,9 +113,9 @@ scripts/build.sh       # dist/knobas_adapter_xwiki.wasm and dist/knobas-adapter.
 `scripts/build.sh` links the crate as a `cdylib` for `wasm32-wasip2` and
 writes the manifest with the artifact's SHA-256. The SDK comes from the
 knobas repository by git (`Cargo.toml`), and the SDK's version decides the
-interface version. 0.2.x pins a commit: SDK 1.8.0 is in no knobas release
-yet. 0.2.2 needs a knobas at or after that commit, which refuses 0.2.0 and
-0.2.1. The next release moves to the first knobas tag that holds it.
+interface version. 0.2.x pins a commit: SDK 1.9.0 is in no knobas release
+yet. 0.2.3 needs a knobas that hosts 1.9.0, at or after that commit. The
+next release moves to the first knobas tag that holds it.
 
 ## Testing
 
