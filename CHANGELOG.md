@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.3
+
+On `knobas:adapter@1.9.0` (knobas `spec-2719` at `5340ac54`, SDK 1.9.0),
+after the last change to 1.9.0. Needs a knobas that hosts 1.9.0. A knobas
+at that commit still installs 0.2.2.
+
+- Built on SDK 1.9.0. The adapter's code is unchanged: it brings no page
+  of its own, so 1.9.0's pages family is left to the SDK's defaults.
+
 ## 0.2.2
 
 On knobas `spec-2638` at `5fc861c0`, after the last change to

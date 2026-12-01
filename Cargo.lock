@@ -232,7 +232,7 @@ dependencies = [
 
 [[package]]
 name = "check"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "knobas-source",
  "knobas-wasm-host",
@@ -1386,8 +1386,8 @@ dependencies = [
 
 [[package]]
 name = "knobas-adapter-sdk"
-version = "1.8.0"
-source = "git+https://github.com/BFoerschner/knobas?rev=5fc861c023f8b4fa05ff02ccd470f8544635ee31#5fc861c023f8b4fa05ff02ccd470f8544635ee31"
+version = "1.9.0"
+source = "git+https://github.com/BFoerschner/knobas?rev=5340ac54ac551c4156d72386cfbeb4978b20fc20#5340ac54ac551c4156d72386cfbeb4978b20fc20"
 dependencies = [
  "chrono",
  "knobas-source",
@@ -1399,7 +1399,7 @@ dependencies = [
 
 [[package]]
 name = "knobas-adapter-xwiki"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "chrono",
  "knobas-adapter-sdk",
@@ -1409,16 +1409,18 @@ dependencies = [
 
 [[package]]
 name = "knobas-core"
-version = "3.3.0-rc2"
-source = "git+https://github.com/BFoerschner/knobas?rev=5fc861c023f8b4fa05ff02ccd470f8544635ee31#5fc861c023f8b4fa05ff02ccd470f8544635ee31"
+version = "3.3.0"
+source = "git+https://github.com/BFoerschner/knobas?rev=5340ac54ac551c4156d72386cfbeb4978b20fc20#5340ac54ac551c4156d72386cfbeb4978b20fc20"
 dependencies = [
  "chrono",
  "encoding_rs",
+ "flate2",
  "futures-util",
  "knobas-spi-types",
  "serde",
  "serde_json",
  "sqlx",
+ "tar",
  "thiserror",
  "tokio",
  "tracing",
@@ -1428,8 +1430,8 @@ dependencies = [
 
 [[package]]
 name = "knobas-http"
-version = "3.3.0-rc2"
-source = "git+https://github.com/BFoerschner/knobas?rev=5fc861c023f8b4fa05ff02ccd470f8544635ee31#5fc861c023f8b4fa05ff02ccd470f8544635ee31"
+version = "3.3.0"
+source = "git+https://github.com/BFoerschner/knobas?rev=5340ac54ac551c4156d72386cfbeb4978b20fc20#5340ac54ac551c4156d72386cfbeb4978b20fc20"
 dependencies = [
  "bytes",
  "http",
@@ -1446,8 +1448,8 @@ dependencies = [
 
 [[package]]
 name = "knobas-source"
-version = "3.3.0-rc2"
-source = "git+https://github.com/BFoerschner/knobas?rev=5fc861c023f8b4fa05ff02ccd470f8544635ee31#5fc861c023f8b4fa05ff02ccd470f8544635ee31"
+version = "3.3.0"
+source = "git+https://github.com/BFoerschner/knobas?rev=5340ac54ac551c4156d72386cfbeb4978b20fc20#5340ac54ac551c4156d72386cfbeb4978b20fc20"
 dependencies = [
  "async-trait",
  "chrono",
@@ -1461,8 +1463,8 @@ dependencies = [
 
 [[package]]
 name = "knobas-spi-types"
-version = "3.3.0-rc2"
-source = "git+https://github.com/BFoerschner/knobas?rev=5fc861c023f8b4fa05ff02ccd470f8544635ee31#5fc861c023f8b4fa05ff02ccd470f8544635ee31"
+version = "3.3.0"
+source = "git+https://github.com/BFoerschner/knobas?rev=5340ac54ac551c4156d72386cfbeb4978b20fc20#5340ac54ac551c4156d72386cfbeb4978b20fc20"
 dependencies = [
  "chrono",
  "serde",
@@ -1474,14 +1476,13 @@ dependencies = [
 
 [[package]]
 name = "knobas-wasm-host"
-version = "3.3.0-rc2"
-source = "git+https://github.com/BFoerschner/knobas?rev=5fc861c023f8b4fa05ff02ccd470f8544635ee31#5fc861c023f8b4fa05ff02ccd470f8544635ee31"
+version = "3.3.0"
+source = "git+https://github.com/BFoerschner/knobas?rev=5340ac54ac551c4156d72386cfbeb4978b20fc20#5340ac54ac551c4156d72386cfbeb4978b20fc20"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
  "bytes",
  "chrono",
- "flate2",
  "http",
  "http-body",
  "http-body-util",
@@ -1493,7 +1494,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "tar",
  "tempfile",
  "thiserror",
  "tokio",
@@ -2606,7 +2606,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
