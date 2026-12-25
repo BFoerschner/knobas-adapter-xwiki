@@ -273,7 +273,7 @@ impl Client {
                 batch
                     .history_summaries
                     .into_iter()
-                    .filter(|m| m.modified > since),
+                    .filter(|m| m.modified >= since),
             );
             if n < self.page_size as usize {
                 return Ok(out);

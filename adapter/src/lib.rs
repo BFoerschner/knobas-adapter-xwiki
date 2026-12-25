@@ -3,14 +3,15 @@
 //! back.
 //!
 //! Built as a WASM component for `wasm32-wasip2` against
-//! `knobas:adapter@1.8.0` with knobas' Rust SDK, and installed into knobas
+//! `knobas:adapter@1.22.0` with knobas' Rust SDK, and installed into knobas
 //! from a GitHub release (`knobas-adapter.json` beside the `.wasm`).
 //!
 //! | Module | What it does |
 //! |---|---|
 //! | [`descriptor`] | what the adapter declares: kinds, paths, the wiki role, writes, config |
 //! | [`api`] | XWiki's REST API and renderer, over the SDK's HTTP client |
-//! | [`sync`] | full and incremental syncs, a page's payload |
+//! | [`cache`] | bounded kept-memory caches for page titles and user display names |
+//! | [`sync`] | full and incremental syncs, checkpointing, resilience, a page's payload |
 //! | [`page`] | what a page's payload holds |
 //! | [`annotated`] | XWiki's annotated HTML made readable by the shared reader |
 //! | [`login`] | who the credential is, asked once and kept |
@@ -20,6 +21,7 @@
 
 pub mod annotated;
 pub mod api;
+pub mod cache;
 pub mod descriptor;
 pub mod docs;
 pub mod login;
@@ -73,6 +75,8 @@ pub struct XWiki {
     client: api::Client,
     /// Where the verified login is kept between calls.
     kept: Box<dyn login::Kept>,
+    /// Where page titles and user display names are cached between calls.
+    cache: Box<dyn cache::Store>,
 }
 
 impl XWiki {
@@ -87,6 +91,8 @@ impl XWiki {
             client: &self.client,
             source_id: &self.id,
             spaces: &self.config()?.spaces,
+            cache: &*self.cache,
+            max_pages_per_run: sync::MAX_PAGES_PER_RUN,
         })
     }
 
@@ -239,6 +245,7 @@ impl Adapter for XWiki {
             name: instance.display_name,
             config,
             kept: Box::new(login::Memory),
+            cache: Box::new(cache::Memory),
         }
     }
 
@@ -324,7 +331,22 @@ impl Adapter for XWiki {
         self.who_am_i()?;
         let full_name = self.full_name(entity)?;
         let run = self.run()?;
-        let item = run.index().and_then(|index| run.item(&index, full_name));
+        let item = run.refresh(full_name, None);
+        Ok(match self.kept_unless_refused(item)? {
+            Some(item) => RefreshAnswer::Item(item),
+            None => RefreshAnswer::Gone,
+        })
+    }
+
+    fn refresh_with_payload(
+        &self,
+        entity: &str,
+        payload: &serde_json::Value,
+    ) -> Result<RefreshAnswer, SourceError> {
+        self.who_am_i()?;
+        let full_name = self.full_name(entity)?;
+        let run = self.run()?;
+        let item = run.refresh(full_name, Some(payload));
         Ok(match self.kept_unless_refused(item)? {
             Some(item) => RefreshAnswer::Item(item),
             None => RefreshAnswer::Gone,

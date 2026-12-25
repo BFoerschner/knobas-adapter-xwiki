@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.3.0
+
+On `knobas:adapter@1.22.0` (knobas `v3.4.0-rc26`, SDK 1.22.0). Needs a knobas
+that hosts `1.22.0`.
+
+- **Tagged `knobas:adapter@1.22.0` release**: moved workspace dependencies from
+  the pre-release commit to `tag = "v3.4.0-rc26"`, updated the manifest's
+  `interface_version` to `1.22.0`, and raised `limits.kept_kib` to `4096`.
+- **Per-page sync fault tolerance**: authentication and guest-downgrade faults
+  (`401`, `XWiki-User` mismatch, `/bin/login/` redirect) remain fatal
+  immediately, while non-auth per-page failures (`403` restricted page, `5xx`
+  broken macro rendering, isolated timeout/parse error) degrade optional
+  sub-calls cleanly (falling back to source markup or empty comments/tags) or
+  skip the unreadable page without tombstoning it. Skipped pages are reported
+  via `Sink::left_out`, `Sink::walked_whole` is withheld when pages are
+  skipped, and consecutive transport errors still abort if the server is down.
+- **Newly-appeared / moved-in pages with old timestamps**: incremental sync now
+  compares the configured spaces' listing against `Position::pages` in both
+  directions, picking up moved-in or restored pages with old modification
+  timestamps at zero extra listing cost.
+- **Watermark overlap cushion + bounded `seen` map (`v=5` cursor)**: incremental
+  sync queries a 2-minute overlap cushion (`since - 120_000`) and deduplicates
+  unchanged pages in the overlap window with a bounded `seen` map (up to 2,000
+  entries), preventing lost edits from clock skew or same-millisecond updates
+  without re-fetching unchanged pages. Existing `v=4` cursors transition cleanly
+  to `v=5`.
+- **Sync budget & checkpointing**: each sync run fetches at most 150 pages and
+  checkpoints remaining pages in `Position::pending`, so large wikis make
+  steady progress across runs without restarting from scratch. Deletion
+  tombstones and `walked_whole` run only once `pending` is empty and no pages
+  were skipped.
+- **Fast single-page `refresh()` + `kept_memory` caching**: page titles and
+  user display names are cached in `kept_memory` (strictly size-bounded).
+  Single-page `refresh()` and `refresh_with_payload()` never list the wiki, and
+  incremental syncs reuse cached author display names across runs.
+
 ## 0.2.3
 
 On `knobas:adapter@1.9.0` (knobas `spec-2719` at `5340ac54`, SDK 1.9.0),
