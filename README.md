@@ -4,7 +4,7 @@ An external [knobas](https://github.com/BFoerschner/knobas) adapter for
 [XWiki](https://www.xwiki.org). It syncs the pages of the spaces you pick
 into knobas' Docs view, with their comments, tags, authors and page tree,
 and writes comments, section edits and new pages back. It is a WASM
-component, built with knobas' Rust SDK against `knobas:adapter@1.9.0`, and
+component, built with knobas' Rust SDK against `knobas:adapter@1.22.0`, and
 it runs in knobas' sandbox: no disk, no keychain, and HTTP only to the wiki
 you configure.
 
@@ -84,9 +84,21 @@ kind declares where.
 Limits worth knowing:
 
 - XWiki keeps no record of deletions, so every incremental sync lists the
-  synced spaces' pages (one request per 50) and hands over as deleted each
-  page the cursor holds that the listing no longer names. The cursor holds
-  every synced page's name for that, some 60 bytes a page.
+  synced spaces' pages (one request per 50), hands over as deleted each page
+  the cursor holds that the listing no longer names, and picks up newly
+  moved-in or restored pages whose modification timestamps predate the
+  watermark. The cursor (`v=5`) holds every synced page's name, a bounded
+  overlap `seen` map (2-minute cushion, up to 2,000 entries) and any
+  checkpointed `pending` pages when a large sync spans runs (up to 150 pages
+  per run).
+- Page titles and user display names are cached in `kept_memory` (`4096` KiB
+  limit, strictly size-bounded), so single-page `refresh()` never lists the
+  wiki and incremental syncs reuse author profiles across runs.
+- Non-auth per-page failures (`403` restricted page, `5xx` broken macro render,
+  isolated timeout) degrade cleanly or skip the affected page without
+  tombstoning it, reporting skipped pages via `left_out`. Auth and
+  guest-downgrade failures (`401`, `XWiki-User` mismatch, login redirect)
+  remain fatal immediately.
 - The version knobas shows is XWiki's major version. A minor edit made in
   XWiki ("minor edit" ticked) does not move it, so an edit against it is not
   caught as moved.
@@ -112,10 +124,9 @@ scripts/build.sh       # dist/knobas_adapter_xwiki.wasm and dist/knobas-adapter.
 
 `scripts/build.sh` links the crate as a `cdylib` for `wasm32-wasip2` and
 writes the manifest with the artifact's SHA-256. The SDK comes from the
-knobas repository by git (`Cargo.toml`), and the SDK's version decides the
-interface version. 0.2.x pins a commit: SDK 1.9.0 is in no knobas release
-yet. 0.2.3 needs a knobas that hosts 1.9.0, at or after that commit. The
-next release moves to the first knobas tag that holds it.
+knobas repository by git (`Cargo.toml`, tagged `v3.4.0-rc26`), and the SDK's
+version decides the interface version (`1.22.0`). 0.3.0 needs a knobas that
+hosts `1.22.0`.
 
 ## Testing
 
@@ -167,9 +178,10 @@ exists and updates when they choose.
 | `adapter/src/lib.rs` | the `Adapter` implementation: config, connection check, writes, export |
 | `adapter/src/descriptor.rs` | the descriptor: kind, declared paths, wiki role, writes, config schema, search alias |
 | `adapter/src/api.rs` | XWiki's REST API and renderer, over the SDK's HTTP client |
+| `adapter/src/cache.rs` | bounded `kept_memory` caches for page titles and user display names |
 | `adapter/src/login.rs` | who the credential is, asked once and kept in the source's memory |
 | `adapter/src/refusals.rs` | the edits a login may not make, from XWiki's live table |
-| `adapter/src/sync.rs` | full and incremental syncs, the cursor, a page's payload |
+| `adapter/src/sync.rs` | full and incremental syncs, overlap cursor, checkpointing, resilience, a page's payload |
 | `adapter/src/page.rs` | the payload's shape |
 | `adapter/src/annotated.rs` | annotated HTML markers into elements for the reader's hook |
 | `adapter/src/docs.rs` | the docs projection and the section edit |

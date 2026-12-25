@@ -27,16 +27,18 @@ else
     sha=$(shasum -a 256 "$dist/$artifact" | cut -d' ' -f1)
 fi
 
+interface=1.22.0
+
 cat > "$dist/knobas-adapter.json" <<EOF
 {
   "adapter_kind": "xwiki",
   "adapter_version": "$version",
-  "interface_version": "1.9.0",
+  "interface_version": "$interface",
   "artifact": { "file": "$artifact", "sha256": "$sha" },
   "hosts": ["{base_url}"],
-  "limits": { "deadline_secs": 900, "memory_mib": 256 }
+  "limits": { "deadline_secs": 900, "memory_mib": 256, "kept_kib": 4096 }
 }
 EOF
 
 echo "dist/$artifact  $(wc -c < "$dist/$artifact" | tr -d ' ') bytes  sha256 $sha"
-echo "dist/knobas-adapter.json  xwiki $version on knobas:adapter@1.9.0"
+echo "dist/knobas-adapter.json  xwiki $version on knobas:adapter@$interface"
